@@ -34,7 +34,11 @@ from nrtqc_diff.analyse import (
     shape_table,
 )
 from nrtqc_diff.config import VariableSpec, read_config
-from nrtqc_diff.reports import dropped_platform_table
+from nrtqc_diff.reports import (
+    CTDDUMP_STEPS_BEFORE_0_38,
+    ctddump_steps,
+    dropped_platform_table,
+)
 
 #: ``platform: (temp_dm, [(temp_qc, temp_nrt_flag, spike, date, elevation)])``.
 #: Each platform is one profile built to land in one group.
@@ -63,6 +67,10 @@ CASES = {
         + [(1, 1, 1, 1, -50.0)] * 3,
     ),
 }
+
+
+#: The time of every profile of :data:`CASES`, as ctddump's lists write it.
+PROFILE_TIMESTAMP = datetime(2018, 6, 13, 6, 0, 0)
 
 
 @pytest.fixture
@@ -96,6 +104,7 @@ def analysed(tmp_path):
                     "latitude": 58.0,
                     "filename": f"PR_CT_{platform}",
                     "profile_time": 25000.25,
+                    "profile_timestamp": PROFILE_TIMESTAMP,
                 }
             )
     pl.DataFrame(rows).write_parquet(tmp_path / "input.parquet")
@@ -108,7 +117,7 @@ def analysed(tmp_path):
         encoding="utf-8",
     )
     header = "platform_code\tn_profiles\tn_obs\ttemp_dm_r\ttemp_dm_d\n"
-    for step, profiles in (("convert", 9), ("dedup/dedup", 6)):
+    for step, profiles in (("convert", 9), ("clean/droppres", 8), ("dedup/dedup", 6)):
         folder = reports / step
         folder.mkdir(parents=True)
         (folder / "src.parquet.tsv").write_text(
@@ -133,6 +142,54 @@ def analysed(tmp_path):
         "PR_CT_GONE\tGONE\t1\t25000.25\t20.0\t58.0\treversed\t3\n",
         encoding="utf-8",
     )
+    # ctddump 0.38's full casts. FEW is a cast kept whole; GONE was dropped
+    # by dedup and matches nothing. Over whole files there are two more.
+    droppres = reports / "clean" / "droppres"
+    cast_columns = (
+        "filename\tplatform_code\tprofile_no\tprofile_no_dropped"
+        "\tprofile_timestamp\tlongitude\tlatitude\tcase\tn_kept\tn_dropped"
+        "\tpres_min_kept\tpres_max_kept\tpres_deepest\trise_dbar\trise_share\n"
+    )
+    casts = (
+        "PR_CT_FEW\tFEW\t3\t\t2018-06-13 06:00:00\t20.00001\t58.0\tkept_whole"
+        "\t3\t0\t30\t90\t90\t60\t1.0\n"
+        "PR_CT_GONE\tGONE\t1\t\t2018-06-13 06:00:00\t20.0\t58.0\tone_record"
+        "\t4\t2\t1\t40\t40\t39\t0.97\n"
+    )
+    (droppres / "src.profiles.tsv").write_text(cast_columns + casts, encoding="utf-8")
+    (droppres / "src.platforms.tsv").write_text(
+        "platform_code\tn_files\tn_one_record\tn_split_records\tn_up_only"
+        "\tn_kept_whole\tn_records_dropped\tn_levels_dropped\tfirst_date"
+        "\tlast_date\nGONE\t1\t1\t0\t0\t0\t0\t2\t2018-06-13\t2018-06-13\n"
+        "FEW\t1\t0\t0\t0\t1\t0\t0\t2018-06-13\t2018-06-13\n",
+        encoding="utf-8",
+    )
+    upcast = reports / "convert" / "upcast"
+    upcast.mkdir()
+    (upcast / "src.profiles.tsv").write_text(
+        cast_columns
+        + casts
+        + "PR_CT_X\tX\t1\t\t2018-06-13 06:00:00\t1.0\t2.0\tone_record"
+        "\t5\t5\t1\t50\t50\t49\t0.98\n"
+        + "PR_CT_X\tX\t2\t3\t2018-06-14 06:00:00\t1.0\t2.0\tsplit_records"
+        "\t5\t7\t1\t50\t50\t49\t0.98\n",
+        encoding="utf-8",
+    )
+    summary = (
+        "upcast\tmin_upcast_levels\tmin_upcast_rise\tmin_upcast_dbar"
+        "\tn_one_record\tn_split_records\tn_up_only\tn_kept_whole"
+        "\tn_records_dropped\tn_levels_dropped\tn_platforms\tn_files\n"
+    )
+    (upcast / "src.summary.tsv").write_text(
+        summary + "drop\t5\t0.5\t5\t2\t1\t0\t1\t1\t14\t3\t3\n", encoding="utf-8"
+    )
+    for setting, row in (
+        ("L5_R0.5_D5", "drop\t5\t0.5\t5\t2\t1\t0\t1\t1\t14\t3\t3\n"),
+        ("L3_R0.5_D5", "drop\t3\t0.5\t5\t3\t1\t0\t1\t1\t16\t3\t3\n"),
+    ):
+        folder = upcast / "sweep" / setting
+        folder.mkdir(parents=True)
+        (folder / "src.summary.tsv").write_text(summary + row, encoding="utf-8")
     headers = tmp_path / "ctddump" / "header"
     headers.mkdir(parents=True)
     (headers / "src.yaml").write_text(
@@ -371,9 +428,11 @@ def test_items_are_attributed_over_nrt_profiles_only(analysed):
 
 def test_the_reports_are_read(analysed):
     steps = table(analysed, "conversion_steps")
-    assert steps["step"].to_list() == ["convert", "dedup"]
-    assert steps["n_platforms"].to_list() == [2, 2]
-    assert steps["n_profiles"].to_list() == [9, 6]
+    # ctddump 0.38's steps: the droppres report is there.
+    assert steps["step"].to_list() == ["convert", "droppres", "dedup"]
+    assert steps["step_order"].to_list() == [0, 3, 5]
+    assert steps["n_platforms"].to_list() == [2, 2, 2]
+    assert steps["n_profiles"].to_list() == [9, 8, 6]
     modes = table(analysed, "conversion_file_data_mode")
     assert dict(zip(modes["data_mode"].fill_null(""), modes["n_files"])) == {
         "M": 1,
@@ -411,15 +470,21 @@ def test_the_reports_are_read(analysed):
         order["n_non_monotonic_matched"],
         order["n_merged"],
     ) == (0, 1, 0)
+    assert (
+        order["n_upcast_trimmed"],
+        order["n_upcast_dropped"],
+        order["n_upcast_only"],
+        order["n_kept_whole"],
+    ) == (0, 0, 0, 1)
 
 
 def test_the_cube_keeps_the_stored_pressure_order(analysed):
     cube = table(analysed, "items_cube")
     orders = cube.group_by("pres_order").agg(pl.col("n_obs").sum())
-    # NRT's six observations, and FEW's three, which nothing lists.
+    # NRT's six observations, and FEW's three, a cast kept whole.
     assert dict(zip(orders["pres_order"], orders["n_obs"])) == {
         "non_monotonic": 6,
-        "monotonic": 3,
+        "kept_whole": 3,
     }
     # Summed over the order, the status counts are those of items_status.
     status = table(analysed, "items_status")
@@ -429,7 +494,7 @@ def test_the_cube_keeps_the_stored_pressure_order(analysed):
     )
     # Per platform, split by the order too; summed, items_status again.
     platforms = table(analysed, "items_platforms")
-    assert set(platforms["pres_order"]) == {"non_monotonic", "monotonic"}
+    assert set(platforms["pres_order"]) == {"non_monotonic", "kept_whole"}
     for row in status.iter_rows(named=True):
         mine = platforms.filter(pl.col("variable") == row["variable"])
         assert mine[f"n_{row['status']}"].sum() == row["n_obs"]
@@ -443,7 +508,159 @@ def test_the_cube_keeps_the_stored_pressure_order(analysed):
         "reversed",
         "non_monotonic",
         "merged",
+        "upcast_trimmed",
+        "upcast_dropped",
+        "upcast_only",
+        "kept_whole",
     ]
+    assert meta["rules"]["pres_order"]["cast_orders"]["kept_whole"] == "kept_whole"
+    assert meta["rules"]["pres_order"]["upcast_settings"]["one"] == {
+        "upcast": "drop",
+        "min_upcast_levels": 5.0,
+        "min_upcast_rise": 0.5,
+        "min_upcast_dbar": 5.0,
+    }
+
+
+def test_the_upcast_reports_are_read(analysed):
+    casts = table(analysed, "upcast_casts")
+    assert casts["case"].to_list() == [
+        "one_record",
+        "split_records",
+        "up_only",
+        "kept_whole",
+    ]
+    by_case = {row["case"]: row for row in casts.iter_rows(named=True)}
+    # In the cleaned data: GONE's cast, which dedup dropped, and FEW's, tested.
+    assert (by_case["one_record"]["n_casts"], by_case["one_record"]["n_tested"]) == (
+        1,
+        0,
+    )
+    assert by_case["one_record"]["n_levels_dropped"] == 2
+    assert (by_case["kept_whole"]["n_casts"], by_case["kept_whole"]["n_tested"]) == (
+        1,
+        1,
+    )
+    assert by_case["kept_whole"]["n_obs_tested"] == 3
+    # Over whole files, two more casts.
+    assert by_case["one_record"]["n_files_casts"] == 2
+    assert by_case["split_records"]["n_files_casts"] == 1
+    assert by_case["split_records"]["n_files_levels_dropped"] == 7
+    settings = table(analysed, "upcast_settings")
+    assert settings["changed"].to_list() == ["default", "levels"]
+    assert settings["n_one_record"].to_list() == [2, 3]
+    platforms = table(analysed, "upcast_platforms")
+    assert platforms["platform_code"].to_list() == ["GONE", "FEW"]
+    # Every profile tested, CORA and delayed mode too, per order.
+    orders = table(analysed, "pres_order_profiles")
+    assert dict(zip(orders["pres_order"], orders["n_profiles"])) == {
+        "monotonic": 4,
+        "non_monotonic": 1,
+        "kept_whole": 1,
+    }
+    assert orders["n_obs"].sum() == sum(len(obs) for _, obs in CASES.values())
+
+
+def test_before_ctddump_0_38_the_steps_keep_their_old_order(tmp_path):
+    assert ctddump_steps(str(tmp_path)) == CTDDUMP_STEPS_BEFORE_0_38
+    assert [s["key"] for s in CTDDUMP_STEPS_BEFORE_0_38] == [
+        "convert",
+        "dropqc",
+        "dropna",
+        "filter",
+        "dedup",
+    ]
+    (tmp_path / "clean" / "droppres").mkdir(parents=True)
+    assert [s["key"] for s in ctddump_steps(str(tmp_path))] == [
+        "convert",
+        "dropqc",
+        "filter",
+        "droppres",
+        "dropna",
+        "dedup",
+    ]
+
+
+def _casts(rows):
+    return pl.DataFrame(
+        rows,
+        schema={
+            "platform_code": pl.Utf8,
+            "profile_timestamp": pl.Utf8,
+            "longitude": pl.Float64,
+            "latitude": pl.Float64,
+            "case": pl.Utf8,
+        },
+        orient="row",
+    )
+
+
+def test_a_full_cast_takes_precedence_over_the_pressure_order_list():
+    profiles = pl.DataFrame(
+        {
+            "platform_code": ["A", "A", "B", "C"],
+            "profile_no": [1, 2, 1, 1],
+            "filename": ["F", "F", "G", "G"],
+            "profile_time": [10.5, 11.0, 10.5, 12.0],
+            "profile_timestamp": [
+                "2000-01-01 12:00:00",
+                "2000-01-02 00:00:00",
+                "2000-01-01 12:00:00",
+                "2000-01-03 00:00:00",
+            ],
+            "longitude": [5.0, 5.0, 5.0, 5.0],
+            "latitude": [60.0] * 4,
+            "n_obs": [10, 10, 10, 10],
+        }
+    )
+    listed = _listed(
+        [
+            # A 1: a full cast in one record, listed as non-monotonic.
+            ("F", "A", 10.5, 5.0, 60.0, "non_monotonic", 14),
+            # B 1: listed, and no cast.
+            ("G", "B", 10.5, 5.0, 60.0, "reversed", 10),
+        ]
+    )
+    casts = _casts(
+        [
+            ("A", "2000-01-01 12:00:00", 5.00002, 60.0, "one_record"),
+            ("C", "2000-01-03 00:00:00", 5.0, 60.0, "up_only"),
+            # Dropped by dedup: matches nothing.
+            ("C", "2000-01-04 00:00:00", 5.0, 60.0, "split_records"),
+        ]
+    )
+    orders, counts = pressure_orders(profiles, listed, casts)
+    by_key = {
+        (r["platform_code"], r["profile_no"]): r["pres_order"]
+        for r in orders.iter_rows(named=True)
+    }
+    assert by_key == {
+        ("A", 1): "upcast_trimmed",
+        ("A", 2): "monotonic",
+        ("B", 1): "reversed",
+        ("C", 1): "upcast_only",
+    }
+    assert counts["non_monotonic"] == 1 and counts["upcast_trimmed"] == 1
+    assert counts["upcast_dropped"] == 0 and counts["upcast_only"] == 1
+
+    # Casts alone, without a pressure order list.
+    alone, _ = pressure_orders(profiles, None, casts)
+    assert alone["pres_order"].to_list() == [
+        "upcast_trimmed",
+        "monotonic",
+        "monotonic",
+        "upcast_only",
+    ]
+
+    # Two casts on one profile are refused.
+    twice = _casts(
+        [
+            ("A", "2000-01-01 12:00:00", 5.0, 60.0, "one_record"),
+            ("A", "2000-01-01 12:00:00", 5.0, 60.0, "up_only"),
+        ]
+    )
+    with pytest.raises(ValueError, match="one to one"):
+        pressure_orders(profiles, None, twice)
 
 
 def _listed(rows):
@@ -502,7 +719,15 @@ def test_a_listed_profile_is_told_by_its_file_time_and_position():
         ("C", 1): "merged",
         ("D", 1): "merged",
     }
-    assert counts == {"reversed": 3, "non_monotonic": 2, "merged": 2}
+    assert counts == {
+        "reversed": 3,
+        "non_monotonic": 2,
+        "merged": 2,
+        "upcast_trimmed": 0,
+        "upcast_dropped": 0,
+        "upcast_only": 0,
+        "kept_whole": 0,
+    }
 
     unlisted, none = pressure_orders(profiles, None)
     assert unlisted["pres_order"].null_count() == 6 and none == {}

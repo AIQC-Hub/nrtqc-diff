@@ -6,22 +6,36 @@ source("analysis/R/setup.R")
 message("Data conversion")
 
 # The steps in a word each, for the axis; the page's table gives them in
-# full. The numbers follow the order ctddump runs them in.
-step_short <- c(
-  convert = "1 Converted", dropqc = "2 QC", dropna = "3 All missing",
-  filter = "4 Region", dedup = "5 Duplicates"
+# full. They are numbered in the order ctddump runs them, which the table's
+# step_order gives: ctddump 0.38 runs dropqc, filter, droppres, dropna, then
+# dedup; earlier versions had no droppres and ran dropna before filter.
+step_words <- c(
+  convert = "Converted", dropqc = "QC", filter = "Region", droppres = "Upcasts",
+  dropna = "All missing", dedup = "Duplicates"
 )
 
 steps <- read_table("conversion_steps")
+step_numbers <- NULL
 if (!is.null(steps)) {
+  step_keys <- steps |> distinct(step, step_order) |> arrange(step_order) |> pull(step)
+  step_numbers <- setNames(seq_along(step_keys), step_keys)
+  step_short <- setNames(paste(step_numbers, step_words[step_keys]), step_keys)
+  # Profiles and observations: droppres drops levels, never a whole profile.
   steps <- steps |>
     with_datasets() |>
     group_by(dataset_id) |>
-    mutate(share = n_profiles / n_profiles[step == "convert"]) |>
+    mutate(
+      Profiles = n_profiles / n_profiles[step == "convert"],
+      Observations = n_obs / n_obs[step == "convert"]
+    ) |>
     ungroup() |>
-    mutate(step_short = factor(step_short[step], levels = step_short))
+    pivot_longer(c(Profiles, Observations), names_to = "measure", values_to = "share") |>
+    mutate(
+      measure = factor(measure, levels = c("Profiles", "Observations")),
+      step_short = factor(step_short[step], levels = step_short)
+    )
 
-  last <- steps |> group_by(dataset_id) |> filter(step_order == max(step_order))
+  last <- steps |> group_by(dataset_id, measure) |> filter(step_order == max(step_order))
 
   plot <- ggplot(steps, aes(step_short, share, colour = product, group = short)) +
     geom_line(linewidth = 0.6) +
@@ -31,19 +45,21 @@ if (!is.null(steps)) {
       nudge_x = 0.45, direction = "y", hjust = 0, size = 2.4,
       segment.size = 0.2, min.segment.length = 0.3, show.legend = FALSE
     ) +
-    facet_wrap(~region, nrow = 1) +
+    facet_grid(measure ~ region) +
     scale_colour_manual(values = product_colours) +
     scale_y_continuous(labels = label_percent(), limits = c(0, 1.02),
                        expand = expansion(mult = c(0, 0.02))) +
     scale_x_discrete(expand = expansion(add = c(0.3, 0.9))) +
     labs(x = "ctddump step",
-         y = "Profiles kept, share of converted") +
+         y = "Kept, share of converted") +
     theme(axis.text.x = element_text(angle = 40, hjust = 1))
-  save_figure(plot, "conversion_steps", height = 82)
+  save_figure(plot, "conversion_steps", height = 120)
 }
 
 # The two ends of the pipeline, numbered as in the step figure.
-mode_steps <- c(convert = "1 Converted", dedup = "5 Kept (after duplicates)")
+last_number <- if (is.null(step_numbers)) "Last" else max(step_numbers)
+mode_steps <- c(convert = "1 Converted",
+                dedup = paste(last_number, "Kept (after duplicates)"))
 
 modes <- read_table("conversion_data_mode")
 if (!is.null(modes)) {
@@ -72,9 +88,9 @@ if (!is.null(modes)) {
   save_figure(plot, "conversion_data_mode", height = 70)
 }
 
-# Duplicates: the profiles step 5 removed, as a share of those it was given,
-# split by the kind of duplicate group: on one platform, spread over several,
-# or both at once.
+# Duplicates: the profiles dedup (the last step) removed, as a share of
+# those it was given, split by the kind of duplicate group: on one platform,
+# spread over several, or both at once.
 kind_colours <- c("Within one platform" = "#2a78d6", "Across platforms" = "#eb6834",
                   "Both" = "#6250d6")
 kind_label <- function(kind) {

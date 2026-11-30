@@ -276,7 +276,7 @@ same column names and links to this table, which is how a reader turns
 it links to; if that library adds or renames a check, this table is the place
 in this repository that goes stale, together with `QC_CHECKS` in `labels.js`.
 
-**The Analyses pages** (`analyses-conversion`, `analyses-products`,
+**The Analyses pages** (`analyses-conversion`, `analyses-upcasts`, `analyses-products`,
 `analyses-depth`, `analyses-input-flags`, `analyses-data-mode`,
 `analyses-probable-flags`, `analyses-flags`, `analyses-flags-original`,
 `analyses-flags-nrtqclib`) are a different kind of page. They
