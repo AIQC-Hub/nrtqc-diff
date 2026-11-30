@@ -97,6 +97,21 @@ UPCAST_SETTING_COLUMNS: List[str] = [
     "min_upcast_dbar",
 ]
 
+#: The marks of the in situ format's ``DIRECTION`` variable, as ctddump 0.39
+#: reads them: ``A`` ascending, ``D`` descending, ``U`` unknown, and ``none``
+#: for a fill value or a file without the variable (empty in the reports).
+DIRECTION_MARKS: List[str] = ["A", "D", "U", "none"]
+
+#: How a record is stored, by ctddump 0.39's ``direction.tsv``: its last
+#: pressure deeper than its first (``down``), shallower (``up``), equal or a
+#: single level (``flat``), or no pressure (``no_pres``).
+DIRECTION_STORED: List[str] = ["down", "up", "flat", "no_pres"]
+
+#: ``markpres``'s class of a record at the run's settings: a downcast and an
+#: upcast in one record (``full``), a downcast, an upcast, neither (flat,
+#: short or too few levels on either side), or no pressure.
+DIRECTION_CLASSES: List[str] = ["full", "down", "up", "neither", "no_pres"]
+
 
 def ctddump_steps(reports: str) -> List[Dict[str, str]]:
     """
@@ -657,6 +672,7 @@ def upcast_cast_profiles(spec: DatasetSpec, reports: str) -> Optional[pl.DataFra
             f"The droppres list of {spec.id} has cases {unknown}; expected one "
             f"of {CAST_CASES}."
         )
+    table = _with_kept_order(table, _order_list_path(spec, reports))
     return table.select(
         pl.col("filename"),
         pl.col("platform_code"),
@@ -669,30 +685,127 @@ def upcast_cast_profiles(spec: DatasetSpec, reports: str) -> Optional[pl.DataFra
         _number("pres_deepest").alias("pres_deepest"),
         _number("rise_dbar").alias("rise_dbar"),
         _number("rise_share").alias("rise_share"),
+        "kept_unsorted",
+        "kept_max_decrease",
     )
 
 
-def _cast_counts(path: str, prefix: str) -> pl.DataFrame:
+def _order_list_path(spec: DatasetSpec, reports: str) -> str:
+    """The path of a dataset's pressure order list (``checkpres``)."""
+    return os.path.join(reports, "convert", "checkpres", f"{spec.source}.profiles.tsv")
+
+
+def _with_kept_order(casts: pl.DataFrame, order_path: str) -> pl.DataFrame:
     """
-    The casts of one upcast ``profiles.tsv`` per case: how many, on how many
-    platforms, and the levels kept and dropped, every case of
-    :data:`CAST_CASES` present, under column names led by ``prefix``.
+    A cast list (``droppres``'s or ``markpres``'s ``profiles.tsv``, as read)
+    with whether the downcast kept of each split cast was itself stored out
+    of order.
+
+    A split cast's ``profile_no`` lists its records and
+    ``profile_no_dropped`` the upcast records dropped; the rest are the
+    downcast records kept. A kept record is stored out of order when the
+    pressure order list (``convert/checkpres/<stem>.profiles.tsv``, over
+    whole files, keyed by file, platform and ``profile_no``) holds it. A cast
+    in one record cannot be told this way: its downcast and its upcast are
+    one record, which the list always holds.
+
+    :param casts: The cast list, every column as text.
+    :param order_path: The pressure order list.
+    :return: ``casts`` with ``kept_unsorted`` (bool: a kept record is in the
+             list) and ``kept_max_decrease`` (dbar: the largest step back in
+             pressure of the kept records, null when none steps back), both
+             null for the cases other than ``split_records`` and when there
+             is no list.
     """
-    cases = pl.DataFrame({"case": CAST_CASES})
-    counts = (
-        _read_tsv(path)
-        .group_by("case")
+    split = pl.col("case") == "split_records"
+    if not os.path.isfile(order_path):
+        return casts.with_columns(
+            pl.lit(None, pl.Boolean).alias("kept_unsorted"),
+            pl.lit(None, pl.Float64).alias("kept_max_decrease"),
+        )
+    order_list = _read_tsv(order_path)
+    listed = order_list.select(
+        "filename",
+        "platform_code",
+        pl.col("profile_no").str.strip_chars().alias("_record"),
+        pl.lit(True).alias("_listed"),
+        (
+            _number("max_decrease")
+            if "max_decrease" in order_list.columns
+            else pl.lit(None, pl.Float64)
+        ).alias("_decrease"),
+    ).unique(["filename", "platform_code", "_record"])
+    indexed = casts.with_row_index("_cast")
+    kept = (
+        indexed.filter(split)
+        .select(
+            "_cast",
+            "filename",
+            "platform_code",
+            pl.col("profile_no")
+            .str.split(",")
+            .list.eval(pl.element().str.strip_chars())
+            .list.set_difference(
+                pl.col("profile_no_dropped")
+                .fill_null("")
+                .str.split(",")
+                .list.eval(pl.element().str.strip_chars())
+            )
+            .alias("_record"),
+        )
+        .explode("_record", empty_as_null=True)
+        .join(listed, on=["filename", "platform_code", "_record"], how="left")
+        .group_by("_cast")
         .agg(
-            pl.len().cast(pl.Int64).alias(f"{prefix}casts"),
-            pl.col("platform_code")
-            .n_unique()
-            .cast(pl.Int64)
-            .alias(f"{prefix}platforms"),
-            _number("n_kept").sum().cast(pl.Int64).alias(f"{prefix}levels_kept"),
-            _number("n_dropped").sum().cast(pl.Int64).alias(f"{prefix}levels_dropped"),
+            pl.col("_listed").fill_null(False).any().alias("kept_unsorted"),
+            pl.col("_decrease").max().alias("kept_max_decrease"),
         )
     )
-    return cases.join(counts, on="case", how="left").fill_null(0)
+    return (
+        indexed.join(kept, on="_cast", how="left")
+        .sort("_cast")
+        .drop("_cast")
+        .with_columns(
+            pl.when(split).then(pl.col("kept_unsorted")).alias("kept_unsorted"),
+            pl.when(split).then(pl.col("kept_max_decrease")).alias("kept_max_decrease"),
+        )
+    )
+
+
+def _cast_counts(table: pl.DataFrame, prefix: str) -> pl.DataFrame:
+    """
+    The casts of one upcast ``profiles.tsv`` (with :func:`_with_kept_order`'s
+    columns) per case: how many, on how many platforms, the levels kept and
+    dropped, and how many split casts kept a downcast stored out of order,
+    every case of :data:`CAST_CASES` present, under column names led by
+    ``prefix``. The last is null for the other cases, and when there is no
+    pressure order list.
+    """
+    cases = pl.DataFrame({"case": CAST_CASES})
+    unsorted = f"{prefix}kept_unsorted"
+    counts = table.group_by("case").agg(
+        pl.len().cast(pl.Int64).alias(f"{prefix}casts"),
+        pl.col("platform_code").n_unique().cast(pl.Int64).alias(f"{prefix}platforms"),
+        _number("n_kept").sum().cast(pl.Int64).alias(f"{prefix}levels_kept"),
+        _number("n_dropped").sum().cast(pl.Int64).alias(f"{prefix}levels_dropped"),
+        pl.when(pl.col("kept_unsorted").is_not_null().any())
+        .then(pl.col("kept_unsorted").sum())
+        .cast(pl.Int64)
+        .alias(unsorted),
+    )
+    known = (
+        table["kept_unsorted"].is_not_null().any()
+        or not (table["case"] == "split_records").any()
+    )
+    return (
+        cases.join(counts, on="case", how="left")
+        .with_columns(pl.exclude("case", unsorted).fill_null(0))
+        .with_columns(
+            pl.when((pl.col("case") == "split_records") & pl.lit(known))
+            .then(pl.col(unsorted).fill_null(0))
+            .alias(unsorted)
+        )
+    )
 
 
 def upcast_table(config: BuildConfig, reports: str) -> pl.DataFrame:
@@ -706,6 +819,11 @@ def upcast_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     The analyses add how many of the cleaned casts nrtqclib tested, after
     ``dropna`` and ``dedup``.
 
+    For split casts, ``n_kept_unsorted`` and ``n_files_kept_unsorted`` count
+    those whose downcast kept was itself stored out of order (see
+    :func:`_with_kept_order`), and ``kept_decrease_median`` is the median of
+    their largest steps back (dbar), in the cleaned data.
+
     :param config: The build configuration.
     :param reports: The ctddump ``report`` directory.
     :return: One row per dataset and case of :data:`CAST_CASES`, for the
@@ -718,13 +836,26 @@ def upcast_table(config: BuildConfig, reports: str) -> pl.DataFrame:
         )
         if not os.path.isfile(cleaned):
             continue
-        table = _cast_counts(cleaned, "n_")
+        order_path = _order_list_path(spec, reports)
+        casts = _with_kept_order(_read_tsv(cleaned), order_path)
+        table = _cast_counts(casts, "n_").join(
+            casts.filter(pl.col("kept_unsorted").fill_null(False))
+            .group_by("case")
+            .agg(pl.col("kept_max_decrease").median().alias("kept_decrease_median")),
+            on="case",
+            how="left",
+        )
         whole = os.path.join(
             reports, "convert", "upcast", f"{spec.source}.profiles.tsv"
         )
         if os.path.isfile(whole):
-            files = _cast_counts(whole, "n_files_").select(
-                "case", "n_files_casts", "n_files_levels_dropped"
+            files = _cast_counts(
+                _with_kept_order(_read_tsv(whole), order_path), "n_files_"
+            ).select(
+                "case",
+                "n_files_casts",
+                "n_files_levels_dropped",
+                "n_files_kept_unsorted",
             )
             table = table.join(files, on="case", how="left")
         frames.append(
@@ -816,8 +947,10 @@ def upcast_platform_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     :param config: The build configuration.
     :param reports: The ctddump ``report`` directory.
     :return: One row per dataset and platform with a cast: the counts of
-             :data:`UPCAST_COUNT_COLUMNS` but ``n_platforms``, and the dates
-             of its first and last cast.
+             :data:`UPCAST_COUNT_COLUMNS` but ``n_platforms``, the dates of
+             its first and last cast, and ``n_kept_unsorted``, its split
+             casts whose downcast kept was stored out of order (see
+             :func:`_with_kept_order`; null without split casts).
     """
     counts = [c for c in UPCAST_COUNT_COLUMNS if c != "n_platforms"]
     frames = []
@@ -830,6 +963,19 @@ def upcast_platform_table(config: BuildConfig, reports: str) -> pl.DataFrame:
         table = _read_tsv(path)
         if not table.height:
             continue
+        casts_path = os.path.join(
+            reports, "clean", "droppres", f"{spec.source}.profiles.tsv"
+        )
+        unsorted = (
+            _with_kept_order(_read_tsv(casts_path), _order_list_path(spec, reports))
+            .filter(pl.col("case") == "split_records")
+            .group_by("platform_code")
+            .agg(pl.col("kept_unsorted").sum().cast(pl.Int64).alias("n_kept_unsorted"))
+            if os.path.isfile(casts_path)
+            else pl.DataFrame(
+                schema={"platform_code": pl.Utf8, "n_kept_unsorted": pl.Int64}
+            )
+        )
         frames.append(
             table.select(
                 "platform_code",
@@ -842,7 +988,89 @@ def upcast_platform_table(config: BuildConfig, reports: str) -> pl.DataFrame:
                 "first_date",
                 "last_date",
             )
+            .join(unsorted, on="platform_code", how="left")
+            .with_columns(
+                pl.when(pl.col("n_split_records") > 0)
+                .then(pl.col("n_kept_unsorted").fill_null(0))
+                .alias("n_kept_unsorted")
+            )
             .sort("n_levels_dropped", "platform_code", descending=[True, False])
+            .select(_label_columns(spec) + [pl.all()])
+        )
+    return _concat(frames)
+
+
+def direction_table(config: BuildConfig, reports: str) -> pl.DataFrame:
+    """
+    The records of every source file by their ``DIRECTION`` mark, how they
+    are stored and ``markpres``'s class, per platform, from ctddump 0.39's
+    ``convert/upcast/<stem>.direction.tsv``.
+
+    A record is one ``profile_no`` of one source file. The counts are over
+    whole files, before the region and QC filters, every record counted,
+    marked or not. Products that read the same files count the same records:
+    the Arctic and Mediterranean NRT global products share platforms, so
+    their rows must not be added.
+
+    :param config: The build configuration.
+    :param reports: The ctddump ``report`` directory.
+    :return: One row per dataset, platform, ``direction`` (one of
+             :data:`DIRECTION_MARKS`), ``stored`` (one of
+             :data:`DIRECTION_STORED`) and ``class`` (one of
+             :data:`DIRECTION_CLASSES`): ``n_records``.
+    :raises ValueError: If a report has a mark, stored order or class not
+                        listed.
+    """
+    frames = []
+    for spec in _sourced(config):
+        path = os.path.join(
+            reports, "convert", "upcast", f"{spec.source}.direction.tsv"
+        )
+        if not os.path.isfile(path):
+            continue
+        table = _read_tsv(path).select(
+            "platform_code",
+            pl.col("direction").fill_null("").str.strip_chars(),
+            "stored",
+            "class",
+            _number("n_records").cast(pl.Int64).alias("n_records"),
+        )
+        table = table.with_columns(
+            pl.when(pl.col("direction") == "")
+            .then(pl.lit("none"))
+            .otherwise(pl.col("direction"))
+            .alias("direction")
+        )
+        for column, known in (
+            ("direction", DIRECTION_MARKS),
+            ("stored", DIRECTION_STORED),
+            ("class", DIRECTION_CLASSES),
+        ):
+            unknown = sorted(set(table[column].drop_nulls().to_list()) - set(known))
+            if unknown:
+                raise ValueError(
+                    f"The direction report of {spec.id} has {column} {unknown}; "
+                    f"expected one of {known}."
+                )
+        if not table.height:
+            continue
+        frames.append(
+            table.group_by("platform_code", "direction", "stored", "class")
+            .agg(pl.col("n_records").sum())
+            .with_columns(
+                *[
+                    pl.col(c)
+                    .replace_strict(known, list(range(len(known))))
+                    .alias(f"_{c}")
+                    for c, known in (
+                        ("direction", DIRECTION_MARKS),
+                        ("stored", DIRECTION_STORED),
+                        ("class", DIRECTION_CLASSES),
+                    )
+                ]
+            )
+            .sort("platform_code", "_direction", "_stored", "_class")
+            .drop("_direction", "_stored", "_class")
             .select(_label_columns(spec) + [pl.all()])
         )
     return _concat(frames)
@@ -1704,6 +1932,7 @@ def report_tables(config: BuildConfig) -> Dict[str, pl.DataFrame]:
         tables["upcast_casts"] = upcast_table(config, spec.ctddump_reports)
         tables["upcast_settings"] = upcast_settings_table(config, spec.ctddump_reports)
         tables["upcast_platforms"] = upcast_platform_table(config, spec.ctddump_reports)
+        tables["direction_marks"] = direction_table(config, spec.ctddump_reports)
     if spec is not None and spec.ctddump_headers:
         tables["conversion_file_data_mode"] = header_data_mode_table(
             config, spec.ctddump_headers

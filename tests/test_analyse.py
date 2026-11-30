@@ -36,6 +36,7 @@ from nrtqc_diff.analyse import (
 from nrtqc_diff.config import VariableSpec, read_config
 from nrtqc_diff.reports import (
     CTDDUMP_STEPS_BEFORE_0_38,
+    _with_kept_order,
     ctddump_steps,
     dropped_platform_table,
 )
@@ -139,7 +140,9 @@ def analysed(tmp_path):
         "\tkind\tn_obs\n"
         "PR_CT_NRT\tNRT\t7\t25000.25\t20.0000001\t58.0\tnon_monotonic\t6\n"
         "PR_CT_NRT\tNRT\t8\t25001.25\t20.0\t58.0\tnon_monotonic\t6\n"
-        "PR_CT_GONE\tGONE\t1\t25000.25\t20.0\t58.0\treversed\t3\n",
+        "PR_CT_GONE\tGONE\t1\t25000.25\t20.0\t58.0\treversed\t3\n"
+        # The downcast record kept of X's split cast steps back somewhere.
+        "PR_CT_X\tX\t2\t30000.25\t1.0\t2.0\tnon_monotonic\t5\n",
         encoding="utf-8",
     )
     # ctddump 0.38's full casts. FEW is a cast kept whole; GONE was dropped
@@ -173,6 +176,15 @@ def analysed(tmp_path):
         "\t5\t5\t1\t50\t50\t49\t0.98\n"
         + "PR_CT_X\tX\t2\t3\t2018-06-14 06:00:00\t1.0\t2.0\tsplit_records"
         "\t5\t7\t1\t50\t50\t49\t0.98\n",
+        encoding="utf-8",
+    )
+    # ctddump 0.39's direction marks, whole files; an empty mark is none.
+    (upcast / "src.direction.tsv").write_text(
+        "platform_code\tdirection\tstored\tclass\tn_records\n"
+        "X\tD\tdown\tdown\t4\n"
+        "X\tA\tup\tup\t3\n"
+        "X\tA\tdown\tdown\t2\n"
+        "NRT\t\tdown\tdown\t5\n",
         encoding="utf-8",
     )
     summary = (
@@ -510,10 +522,15 @@ def test_the_cube_keeps_the_stored_pressure_order(analysed):
         "merged",
         "upcast_trimmed",
         "upcast_dropped",
+        "upcast_dropped_unsorted",
         "upcast_only",
         "kept_whole",
     ]
     assert meta["rules"]["pres_order"]["cast_orders"]["kept_whole"] == "kept_whole"
+    assert "upcast_dropped_unsorted" in meta["rules"]["pres_order"]["cast_order_values"]
+    assert meta["rules"]["pres_order"]["case_labels"]["split_records"] == (
+        "Down and up records, upcast dropped"
+    )
     assert meta["rules"]["pres_order"]["upcast_settings"]["one"] == {
         "upcast": "drop",
         "min_upcast_levels": 5.0,
@@ -546,11 +563,21 @@ def test_the_upcast_reports_are_read(analysed):
     assert by_case["one_record"]["n_files_casts"] == 2
     assert by_case["split_records"]["n_files_casts"] == 1
     assert by_case["split_records"]["n_files_levels_dropped"] == 7
+    # X's downcast kept is in the pressure order list; no split cast is in
+    # the region. The count is for split casts only.
+    assert by_case["split_records"]["n_files_kept_unsorted"] == 1
+    assert by_case["split_records"]["n_kept_unsorted"] == 0
+    assert by_case["split_records"]["n_tested_kept_unsorted"] == 0
+    assert by_case["one_record"]["n_kept_unsorted"] is None
+    assert by_case["one_record"]["n_files_kept_unsorted"] is None
+    assert by_case["kept_whole"]["n_tested_kept_unsorted"] is None
     settings = table(analysed, "upcast_settings")
     assert settings["changed"].to_list() == ["default", "levels"]
     assert settings["n_one_record"].to_list() == [2, 3]
     platforms = table(analysed, "upcast_platforms")
     assert platforms["platform_code"].to_list() == ["GONE", "FEW"]
+    # Neither has a split cast.
+    assert platforms["n_kept_unsorted"].null_count() == 2
     # Every profile tested, CORA and delayed mode too, per order.
     orders = table(analysed, "pres_order_profiles")
     assert dict(zip(orders["pres_order"], orders["n_profiles"])) == {
@@ -559,6 +586,78 @@ def test_the_upcast_reports_are_read(analysed):
         "kept_whole": 1,
     }
     assert orders["n_obs"].sum() == sum(len(obs) for _, obs in CASES.values())
+
+
+def test_the_direction_marks_are_read(analysed):
+    marks = table(analysed, "direction_marks")
+    rows = {
+        (r["platform_code"], r["direction"], r["stored"], r["class"]): r["n_records"]
+        for r in marks.iter_rows(named=True)
+    }
+    assert rows == {
+        ("NRT", "none", "down", "down"): 5,
+        ("X", "A", "down", "down"): 2,
+        ("X", "A", "up", "up"): 3,
+        ("X", "D", "down", "down"): 4,
+    }
+    # Platforms in order, then A, D, U, none, then stored down before up.
+    assert marks["platform_code"].to_list() == ["NRT", "X", "X", "X"]
+    assert marks["stored"].to_list()[1:3] == ["down", "up"]
+    assert set(marks["dataset_id"]) == {"one"}
+
+
+def test_a_split_cast_is_unsorted_when_a_kept_record_is_listed(tmp_path):
+    order = tmp_path / "order.tsv"
+    order.write_text(
+        "filename\tplatform_code\tprofile_no\tkind\tmax_decrease\n"
+        "F\tA\t5\tnon_monotonic\t0.2\n"
+        # The upcast record dropped is listed too; it does not count.
+        "F\tB\t8\treversed\t40\n"
+        "F\tC\t1\tnon_monotonic\t3\n",
+        encoding="utf-8",
+    )
+    casts = pl.DataFrame(
+        {
+            "filename": ["F", "F", "F"],
+            "platform_code": ["A", "B", "C"],
+            "profile_no": ["4,5,6", "7, 8", "1"],
+            "profile_no_dropped": ["6", "8", None],
+            "case": ["split_records", "split_records", "one_record"],
+        }
+    )
+    kept = _with_kept_order(casts, str(order))
+    assert kept["kept_unsorted"].to_list() == [True, False, None]
+    assert kept["kept_max_decrease"].to_list() == [0.2, None, None]
+    # Without a list nothing can be told.
+    unknown = _with_kept_order(casts, str(tmp_path / "missing.tsv"))
+    assert unknown["kept_unsorted"].null_count() == 3
+
+
+def test_a_split_cast_with_an_unsorted_downcast_is_filed_apart():
+    profiles = pl.DataFrame(
+        {
+            "platform_code": ["A", "B"],
+            "profile_no": [1, 1],
+            "filename": ["F", "F"],
+            "profile_time": [10.5, 10.5],
+            "profile_timestamp": ["2000-01-01 12:00:00"] * 2,
+            "longitude": [5.0, 6.0],
+            "latitude": [60.0, 60.0],
+            "n_obs": [10, 10],
+        }
+    )
+    casts = _casts(
+        [
+            ("A", "2000-01-01 12:00:00", 5.0, 60.0, "split_records"),
+            ("B", "2000-01-01 12:00:00", 6.0, 60.0, "split_records"),
+        ]
+    ).with_columns(pl.Series("kept_unsorted", [True, False]))
+    orders, counts = pressure_orders(profiles, None, casts)
+    assert orders["pres_order"].to_list() == [
+        "upcast_dropped_unsorted",
+        "upcast_dropped",
+    ]
+    assert counts["upcast_dropped_unsorted"] == 1 and counts["upcast_dropped"] == 1
 
 
 def test_before_ctddump_0_38_the_steps_keep_their_old_order(tmp_path):
@@ -725,6 +824,7 @@ def test_a_listed_profile_is_told_by_its_file_time_and_position():
         "merged": 2,
         "upcast_trimmed": 0,
         "upcast_dropped": 0,
+        "upcast_dropped_unsorted": 0,
         "upcast_only": 0,
         "kept_whole": 0,
     }

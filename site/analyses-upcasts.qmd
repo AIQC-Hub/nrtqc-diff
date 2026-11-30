@@ -49,7 +49,10 @@ cases:
 - **Down and up records, upcast dropped**: a cast split over records of one
   file, platform, time and position, which the merge joins into one
   profile. The upcast records are dropped whole, and the downcast records
-  kept.
+  kept. A downcast record can itself step back in pressure here and there,
+  as a record stored alone can, so these profiles are filed in two:
+  downcast in order, and downcast out of order, which the sort still
+  reorders.
 - **Upcast records only**: no downcast record to keep. They are the only
   copy, so they are kept and sorted, which turns them the right way round.
 - **Full cast kept whole**: the upcast holds the only temperature or
@@ -86,7 +89,7 @@ casts = meta ? app.loadAnalysisTable("upcast_casts") : null
 steps = meta ? app.loadAnalysisTable("conversion_steps") : null
 stepObs = (id, step) => (steps ?? []).find((r) => r.dataset_id === id && r.step === step)?.n_obs
 castCases = ["one_record", "split_records", "up_only", "kept_whole"]
-caseLabel = (c) => orderLabel(orderRules.cast_orders?.[c] ?? c)
+caseLabel = (c) => orderRules.case_labels?.[c] ?? orderLabel(orderRules.cast_orders?.[c] ?? c)
 castRows = casts
   ? [...new Set(casts.map((r) => r.dataset_id))].map((id) => {
       const mine = casts.filter((r) => r.dataset_id === id);
@@ -96,6 +99,9 @@ castRows = casts
         row[c] = r.n_casts ?? 0;
         row[`${c}_tested`] = r.n_tested ?? 0;
       }
+      const split = mine.find((x) => x.case === "split_records") ?? {};
+      row.n_kept_unsorted = split.n_kept_unsorted;
+      row.n_tested_kept_unsorted = split.n_tested_kept_unsorted;
       row.n_casts = mine.reduce((s, r) => s + r.n_casts, 0);
       row.n_tested = mine.reduce((s, r) => s + r.n_tested, 0);
       row.n_levels_dropped = mine.reduce((s, r) => s + r.n_levels_dropped, 0);
@@ -109,6 +115,7 @@ meta && casts ? table(castRows, [
     key: c, label: caseLabel(c), title: `Casts in the region, and in brackets those nrtqclib tested`,
     format: (v, r) => `${app.formatCount(v)} (${app.formatCount(r[`${c}_tested`])})`
   })),
+  { key: "n_kept_unsorted", label: "Downcast out of order", title: "Split casts whose downcast record kept was itself stored out of order, and in brackets those nrtqclib tested", format: (v, r) => v == null ? "" : `${app.formatCount(v)} (${app.formatCount(r.n_tested_kept_unsorted ?? 0)})` },
   { key: "n_tested", label: "Tested", title: "Casts nrtqclib tested, every case", format: (v, r) => `${app.formatCount(v)} of ${app.formatCount(r.n_casts)}` },
   { key: "n_levels_dropped", label: "Levels dropped", title: "Upcast levels droppres dropped" },
   { key: "share", label: "Of the region's", title: "Levels dropped, as a share of the observations inside the region before droppres", format: (_, r) => app.formatSmallShare(r.n_levels_dropped, r.n_obs_region) }
@@ -161,9 +168,13 @@ What each order means for the tests:
 
 - **Stored in order** and **Stored bottom up**: the sort leaves them as
   stored, or turns them the right way round. Nothing is interleaved.
-- **Full cast, upcast trimmed** and **Down and up records, upcast
-  dropped**: what nrtqclib tested is the downcast alone, in the order it was
-  measured.
+- **Full cast, upcast trimmed** and **Down and up records, downcast in
+  order**: what nrtqclib tested is the downcast alone, in the order it was
+  measured. A downcast trimmed from a record may still step back here and
+  there; the reports cannot tell, since its record also held the upcast.
+- **Down and up records, downcast out of order**: the downcast alone, but
+  stored with steps back, which the sort reorders, as for a single record
+  stored down and up.
 - **Upcast records only**: a single pass, turned the right way round; like a
   profile stored bottom up.
 - **Stored down and up**, **Merged from several** and **Full cast kept
@@ -295,6 +306,7 @@ meta && castPlatforms ? table(
     { key: "platform_code", label: "Platform", align: "left", format: (v) => v },
     { key: "n_one_record", label: caseLabel("one_record") },
     { key: "n_split_records", label: caseLabel("split_records") },
+    { key: "n_kept_unsorted", label: "Downcast out of order", title: "Split casts whose downcast record kept was stored out of order", format: (v) => v == null ? "" : app.formatCount(v) },
     { key: "n_up_only", label: caseLabel("up_only") },
     { key: "n_kept_whole", label: caseLabel("kept_whole") },
     { key: "n_levels_dropped", label: "Levels dropped" },
@@ -302,4 +314,79 @@ meta && castPlatforms ? table(
     { key: "last_date", label: "Last", align: "left", format: (v) => v ?? "" }
   ]
 ) : html``
+```
+
+## Direction marks
+
+The in situ format marks each record ascending (`A`), descending (`D`) or
+unknown (`U`) in its `DIRECTION` variable, and ctddump reads the mark
+beside the pressures since version 0.39. The global products that carry it
+mark a split cast's downcast record `D` and its upcast record `A`, and CORA
+holds the same casts unmarked. A `D` mark almost always agrees with the
+stored pressures, while many `A` records are stored going down. The counts
+are over whole files, before the region and QC filters, and the Arctic and
+Mediterranean global products read many of the same files, so their counts
+must not be added.
+
+```{ojs}
+marks = meta ? app.loadAnalysisTable("direction_marks") : null
+markKeys = ["A", "D", "U", "none"]
+markRows = marks
+  ? [...new Set(marks.map((r) => r.dataset_id))].map((id) => {
+      const mine = marks.filter((r) => r.dataset_id === id);
+      const sum = (f) => mine.filter(f).reduce((s, r) => s + r.n_records, 0);
+      const row = { key: id, dataset_id: id, total: sum(() => true) };
+      for (const k of markKeys) row[k] = sum((r) => r.direction === k);
+      row.a_down = sum((r) => r.direction === "A" && r.stored === "down");
+      row.a_up = sum((r) => r.direction === "A" && r.stored === "up");
+      row.d_up = sum((r) => r.direction === "D" && r.stored === "up");
+      return row;
+    }).sort(byDataset)
+  : []
+markLabel = ({ A: "A", D: "D", U: "U", none: "No mark" })
+countShare = (v, whole) => whole ? `${app.formatCount(v)} (${app.formatSmallShare(v, whole)})` : app.formatCount(v)
+meta && marks ? table(markRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "total", label: "Records", title: "Every record of the product's files" },
+  ...markKeys.map((k) => ({ key: k, label: markLabel[k], title: k === "none" ? "Records with a fill value, or in a file without DIRECTION" : `Records marked ${k}` })),
+  { key: "a_down", label: "A stored down", title: "Records marked A whose last pressure is deeper than their first", format: (v, r) => countShare(v, r.A) },
+  { key: "a_up", label: "A stored up", title: "Records marked A whose last pressure is shallower than their first", format: (v, r) => countShare(v, r.A) },
+  { key: "d_up", label: "D stored up", title: "Records marked D whose last pressure is shallower than their first", format: (v, r) => countShare(v, r.D) }
+]) : meta ? app.analysesMissing("The direction reports (ctddump 0.39 or later)") : html``
+```
+
+The marks per platform, against how each record is stored and the class
+`markpres` gives it:
+
+```{ojs}
+markPlatforms = marks
+  ? [...new Set(marks.filter((r) => r.direction !== "none").map((r) => `${r.dataset_id}|${r.platform_code}`))].map((key) => {
+      const [id, platform] = key.split("|");
+      const mine = marks.filter((r) => r.dataset_id === id && r.platform_code === platform);
+      const sum = (f) => mine.filter(f).reduce((s, r) => s + r.n_records, 0);
+      return {
+        key, dataset_id: id, platform_code: platform,
+        A: sum((r) => r.direction === "A"), D: sum((r) => r.direction === "D"), U: sum((r) => r.direction === "U"),
+        a_down: sum((r) => r.direction === "A" && r.stored === "down"),
+        a_up: sum((r) => r.direction === "A" && r.stored === "up"),
+        a_class_down: sum((r) => r.direction === "A" && r.class === "down"),
+        a_class_up: sum((r) => r.direction === "A" && r.class === "up"),
+        d_up: sum((r) => r.direction === "D" && r.stored === "up"),
+        d_full: sum((r) => r.direction === "D" && r.class === "full")
+      };
+    }).sort((a, b) => byDataset(a, b) || b.a_down - a.a_down || b.A - a.A || a.platform_code.localeCompare(b.platform_code))
+  : []
+meta && marks ? table(markPlatforms, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "platform_code", label: "Platform", align: "left", format: (v) => v },
+  { key: "A", label: "A" },
+  { key: "D", label: "D" },
+  { key: "U", label: "U" },
+  { key: "a_down", label: "A stored down" },
+  { key: "a_up", label: "A stored up" },
+  { key: "a_class_down", label: "A, class down", title: "Records marked A that markpres classes as a downcast" },
+  { key: "a_class_up", label: "A, class up", title: "Records marked A that markpres classes as an upcast" },
+  { key: "d_up", label: "D stored up" },
+  { key: "d_full", label: "D, full cast", title: "Records marked D that markpres classes as a full cast in one record" }
+]) : html``
 ```
