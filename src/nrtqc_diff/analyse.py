@@ -95,7 +95,7 @@ from nrtqc_diff.reports import (
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 15
+ANALYSES_FORMAT: int = 16
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -197,6 +197,26 @@ CAST_ORDERS: Dict[str, str] = dict(
     zip(CAST_CASES, ["upcast_trimmed", "upcast_dropped", "upcast_only", "kept_whole"])
 )
 
+#: The order of a split cast whose downcast kept was itself stored out of
+#: order (``kept_unsorted`` of :func:`~nrtqc_diff.reports.upcast_cast_profiles`).
+UNSORTED_DOWNCAST_ORDER: str = "upcast_dropped_unsorted"
+
+#: Every order a full cast of ``droppres``'s list can be filed under, in
+#: :data:`PRES_ORDERS`'s order.
+CAST_ORDER_VALUES: List[str] = [
+    "upcast_trimmed",
+    "upcast_dropped",
+    UNSORTED_DOWNCAST_ORDER,
+    "upcast_only",
+    "kept_whole",
+]
+
+#: The case of each order of :data:`CAST_ORDER_VALUES`.
+ORDER_CASES: Dict[str, str] = {
+    **{order: case for case, order in CAST_ORDERS.items()},
+    UNSORTED_DOWNCAST_ORDER: "split_records",
+}
+
 #: How each profile nrtqclib tested was stored in its source files, before
 #: ctddump's ``concat convert`` merged and sorted it by pressure
 #: (``pres_order`` in ``items_cube``, ``items_response`` and the pressure
@@ -206,19 +226,20 @@ CAST_ORDERS: Dict[str, str] = dict(
 #: into one and interleaved by the sort. ``monotonic``: no listed source
 #: profile; it never steps down, though it may repeat a pressure, and it may
 #: still be a merge of parts each stored in order, which the list cannot
-#: show. The last four are the full casts of ctddump 0.38's ``droppres``
+#: show. The last five are the full casts of ctddump 0.38's ``droppres``
 #: list, which take precedence over the pressure order list:
 #: ``upcast_trimmed``, a cast in one record whose levels after the deepest
-#: were dropped; ``upcast_dropped``, a downcast record whose upcast records
-#: were dropped; ``upcast_only``, upcast records only, kept and sorted; and
-#: ``kept_whole``, a cast kept with both passes, interleaved by the sort,
-#: because its upcast holds the only temperature or salinity. Empty where the
-#: dataset has no list to say.
+#: were dropped; ``upcast_dropped``, a downcast record stored in order whose
+#: upcast records were dropped; ``upcast_dropped_unsorted``, the same with a
+#: downcast record itself stored out of order; ``upcast_only``, upcast
+#: records only, kept and sorted; and ``kept_whole``, a cast kept with both
+#: passes, interleaved by the sort, because its upcast holds the only
+#: temperature or salinity. Empty where the dataset has no list to say.
 PRES_ORDERS: List[str] = [
     "monotonic",
     *LISTED_KINDS,
     "merged",
-    *CAST_ORDERS.values(),
+    *CAST_ORDER_VALUES,
 ]
 
 #: The :data:`PRES_ORDERS` in words, for meta.json.
@@ -228,8 +249,18 @@ PRES_ORDER_LABELS: Dict[str, str] = {
     "non_monotonic": "Stored down and up",
     "merged": "Merged from several",
     "upcast_trimmed": "Full cast, upcast trimmed",
-    "upcast_dropped": "Down and up records, upcast dropped",
+    "upcast_dropped": "Down and up records, downcast in order",
+    "upcast_dropped_unsorted": "Down and up records, downcast out of order",
     "upcast_only": "Upcast records only",
+    "kept_whole": "Full cast kept whole",
+}
+
+#: Each case of :data:`CAST_CASES` in words, for meta.json: what ctddump did
+#: with the cast, whatever order its profile is filed under.
+CAST_CASE_LABELS: Dict[str, str] = {
+    "one_record": "Full cast, upcast trimmed",
+    "split_records": "Down and up records, upcast dropped",
+    "up_only": "Upcast records only",
     "kept_whole": "Full cast kept whole",
 }
 
@@ -625,6 +656,8 @@ def _cast_orders(output: pl.DataFrame, casts: pl.DataFrame) -> pl.DataFrame:
         pl.col("longitude").cast(pl.Float64).alias("_lon"),
         pl.col("latitude").cast(pl.Float64).alias("_lat"),
     )
+    if "kept_unsorted" not in casts.columns:
+        casts = casts.with_columns(pl.lit(None, pl.Boolean).alias("kept_unsorted"))
     pairs = (
         casts.select(
             "platform_code",
@@ -632,6 +665,7 @@ def _cast_orders(output: pl.DataFrame, casts: pl.DataFrame) -> pl.DataFrame:
             "longitude",
             "latitude",
             "case",
+            "kept_unsorted",
         )
         .with_row_index("_row")
         .join(out, on=["platform_code", "_time"], how="inner")
@@ -650,7 +684,13 @@ def _cast_orders(output: pl.DataFrame, casts: pl.DataFrame) -> pl.DataFrame:
         )
     return pairs.select(
         *PROFILE_KEYS,
-        pl.col("case").replace_strict(CAST_ORDERS).alias("_cast"),
+        pl.when(
+            (pl.col("case") == "split_records")
+            & pl.col("kept_unsorted").fill_null(False)
+        )
+        .then(pl.lit(UNSORTED_DOWNCAST_ORDER))
+        .otherwise(pl.col("case").replace_strict(CAST_ORDERS))
+        .alias("_cast"),
     )
 
 
@@ -680,8 +720,11 @@ def pressure_orders(
     position, one to one. Its case decides the order (:data:`CAST_ORDERS`),
     whatever the ``checkpres`` list says: a cast in one record is listed
     there as ``non_monotonic``, and a split cast as the upcast record that
-    made it ``merged``. A cast that matches nothing was dropped by
-    ``dropna`` or ``dedup``.
+    made it ``merged``. A split cast whose downcast kept was itself stored
+    out of order (``kept_unsorted``) is filed under
+    :data:`UNSORTED_DOWNCAST_ORDER` instead; without a pressure order list to
+    tell, it stays ``upcast_dropped``. A cast that matches nothing was
+    dropped by ``dropna`` or ``dedup``.
 
     :param profiles: One dataset's profiles, from :func:`profile_summary`,
                      with ``n_obs``, and the columns each list is matched on.
@@ -694,7 +737,8 @@ def pressure_orders(
              :data:`PRES_ORDERS`, or null for every profile when there is
              neither list), and the counts: listed profiles matched, per kind
              (``reversed``, ``non_monotonic``), and profiles of the output
-             filed ``merged`` and under each order of :data:`CAST_ORDERS`.
+             filed ``merged`` and under each order of
+             :data:`CAST_ORDER_VALUES`.
     :raises ValueError: If the ``checkpres`` list has a kind not in
                         :data:`LISTED_KINDS`, the output lacks the columns
                         to match on, a listed profile matches more than one
@@ -719,7 +763,7 @@ def pressure_orders(
         *PROFILE_KEYS,
         pl.coalesce("_cast", "_listed", pl.lit(PRES_ORDERS[0])).alias("pres_order"),
     )
-    for order in ["merged", *CAST_ORDERS.values()]:
+    for order in ["merged", *CAST_ORDER_VALUES]:
         counts[order] = int((orders["pres_order"] == order).sum())
     return orders, counts
 
@@ -764,7 +808,7 @@ def _match_columns(scan: pl.LazyFrame, platforms: List[str]) -> pl.DataFrame:
 PRES_ORDER_COUNTS: List[str] = [
     *[f"n_{k}_matched" for k in LISTED_KINDS],
     "n_merged",
-    *[f"n_{o}" for o in CAST_ORDERS.values()],
+    *[f"n_{o}" for o in CAST_ORDER_VALUES],
 ]
 
 
@@ -811,7 +855,7 @@ def with_pressure_orders(
             row.update(
                 {
                     f"n_{o}": matched[o] if casts is not None else None
-                    for o in CAST_ORDERS.values()
+                    for o in CAST_ORDER_VALUES
                 }
             )
             counts.append(row)
@@ -851,30 +895,41 @@ def pres_order_table(profiles: pl.DataFrame) -> pl.DataFrame:
 def upcast_tested(upcasts: pl.DataFrame, profiles: pl.DataFrame) -> pl.DataFrame:
     """
     ``upcast_casts`` with how many of the cleaned casts nrtqclib tested:
-    ``n_tested`` profiles filed under the case's order, and their
+    ``n_tested`` profiles filed under the case's orders, and their
     observations, ``n_obs_tested``. The rest were dropped by ``dropna`` or
-    ``dedup``.
+    ``dedup``. For split casts, ``n_tested_kept_unsorted`` and
+    ``n_obs_tested_kept_unsorted`` count those filed under
+    :data:`UNSORTED_DOWNCAST_ORDER`; null for the other cases.
 
     :param upcasts: The ``upcast_casts`` table of
                     :func:`~nrtqc_diff.reports.upcast_table`.
     :param profiles: The profiles with ``pres_order``, datasets stacked.
-    :return: ``upcasts`` with the two columns.
+    :return: ``upcasts`` with the four columns.
     """
+    unsorted = pl.col("pres_order") == UNSORTED_DOWNCAST_ORDER
     tested = (
-        profiles.filter(pl.col("pres_order").is_in(list(CAST_ORDERS.values())))
-        .group_by("dataset_id", "pres_order")
+        profiles.filter(pl.col("pres_order").is_in(CAST_ORDER_VALUES))
+        .with_columns(pl.col("pres_order").replace_strict(ORDER_CASES).alias("case"))
+        .group_by("dataset_id", "case")
         .agg(
             pl.len().cast(pl.Int64).alias("n_tested"),
             pl.col("n_obs").sum().cast(pl.Int64).alias("n_obs_tested"),
+            unsorted.sum().cast(pl.Int64).alias("n_tested_kept_unsorted"),
+            pl.col("n_obs")
+            .filter(unsorted)
+            .sum()
+            .cast(pl.Int64)
+            .alias("n_obs_tested_kept_unsorted"),
         )
     )
+    split = pl.col("case") == "split_records"
     return (
-        upcasts.with_columns(
-            pl.col("case").replace_strict(CAST_ORDERS).alias("pres_order")
-        )
-        .join(tested, on=["dataset_id", "pres_order"], how="left")
+        upcasts.join(tested, on=["dataset_id", "case"], how="left")
         .with_columns(pl.col("n_tested", "n_obs_tested").fill_null(0))
-        .drop("pres_order")
+        .with_columns(
+            pl.when(split).then(pl.col(c).fill_null(0)).alias(c)
+            for c in ("n_tested_kept_unsorted", "n_obs_tested_kept_unsorted")
+        )
     )
 
 
@@ -4438,6 +4493,9 @@ def _write(
                 "position_tolerance_deg": PRES_ORDER_POSITION_TOLERANCE,
                 "repeat_kinds": REPEAT_KINDS,
                 "cast_orders": CAST_ORDERS,
+                "cast_order_values": CAST_ORDER_VALUES,
+                "case_labels": CAST_CASE_LABELS,
+                "unsorted_downcast_order": UNSORTED_DOWNCAST_ORDER,
                 "upcast_settings": (
                     upcast_settings(config, spec.ctddump_reports)
                     if spec.ctddump_reports

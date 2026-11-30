@@ -216,11 +216,12 @@ name or columns.
 | `conversion_dup_kept` | dataset, kept by | duplicate groups and the profiles in them, by which member reached nrtqclib's output (see [Checking the duplicate groups](#checking-the-duplicate-groups)) |
 | `conversion_dup_platforms` | dataset, platform set | the 15 commonest sets of platform codes sharing casts, over groups `across` and `both`, then the rest in one row |
 | `conversion_files` | dataset, variable | source files carrying it |
-| `conversion_pressure_order` | dataset | ctddump's `checkpres` summary (`convert/checkpres/<stem>.summary.tsv`, ctddump 0.37 or later): profiles, platforms and files checked before the merge sorts by pressure, profiles without pressure, and those whose pressure steps down, `reversed` and `non_monotonic`, with the platforms and files holding them. Then from the profile list beside it (see [The stored pressure order](#the-stored-pressure-order)): the listed profiles found in nrtqclib's output (`n_reversed_matched`, `n_non_monotonic_matched`) and the output's profiles merged from several source profiles (`n_merged`), then filed under each full cast order (`n_upcast_trimmed`, `n_upcast_dropped`, `n_upcast_only`, `n_kept_whole`; empty without a `droppres` list) |
+| `conversion_pressure_order` | dataset | ctddump's `checkpres` summary (`convert/checkpres/<stem>.summary.tsv`, ctddump 0.37 or later): profiles, platforms and files checked before the merge sorts by pressure, profiles without pressure, and those whose pressure steps down, `reversed` and `non_monotonic`, with the platforms and files holding them. Then from the profile list beside it (see [The stored pressure order](#the-stored-pressure-order)): the listed profiles found in nrtqclib's output (`n_reversed_matched`, `n_non_monotonic_matched`) and the output's profiles merged from several source profiles (`n_merged`), then filed under each full cast order (`n_upcast_trimmed`, `n_upcast_dropped`, `n_upcast_dropped_unsorted`, `n_upcast_only`, `n_kept_whole`; empty without a `droppres` list) |
 | `pres_order_profiles` | dataset, stored pressure order (`pres_order`) | the profiles nrtqclib tested, every data mode and CORA included, their observations and platforms |
-| `upcast_casts` | dataset, full cast case (`one_record`, `split_records`, `up_only`, `kept_whole`) | ctddump 0.38's full casts (see [Full casts](#full-casts)): in the cleaned data, from `droppres` (`clean/droppres/<stem>.profiles.tsv`; `n_casts`, `n_platforms`, `n_levels_kept`, `n_levels_dropped`), over whole files from `markpres` (`convert/upcast/<stem>.profiles.tsv`; `n_files_casts`, `n_files_levels_dropped`), and those nrtqclib tested after `dropna` and `dedup` (`n_tested`, `n_obs_tested`) |
+| `upcast_casts` | dataset, full cast case (`one_record`, `split_records`, `up_only`, `kept_whole`) | ctddump 0.38's full casts (see [Full casts](#full-casts)): in the cleaned data, from `droppres` (`clean/droppres/<stem>.profiles.tsv`; `n_casts`, `n_platforms`, `n_levels_kept`, `n_levels_dropped`), over whole files from `markpres` (`convert/upcast/<stem>.profiles.tsv`; `n_files_casts`, `n_files_levels_dropped`), and those nrtqclib tested after `dropna` and `dedup` (`n_tested`, `n_obs_tested`). For split casts only (empty for the other cases), those whose downcast kept was itself stored out of order (see [The downcast kept](#the-downcast-kept)): in the cleaned data (`n_kept_unsorted`, with `kept_decrease_median`, the median of their largest steps back in dbar), over whole files (`n_files_kept_unsorted`) and tested (`n_tested_kept_unsorted`, `n_obs_tested_kept_unsorted`) |
 | `upcast_settings` | dataset, setting of the upcast check | the counts of `markpres`'s summary over whole files at the defaults and with one setting changed at a time (`convert/upcast/sweep/<setting>/<stem>.summary.tsv`): `setting`, `changed` (`default`, `levels`, `rise` or `dbar`), the three settings and the counts of casts, records and levels |
-| `upcast_platforms` | dataset, platform with a full cast | `droppres`'s counts per platform in the cleaned data (`clean/droppres/<stem>.platforms.tsv`), with its first and last cast |
+| `upcast_platforms` | dataset, platform with a full cast | `droppres`'s counts per platform in the cleaned data (`clean/droppres/<stem>.platforms.tsv`), with its first and last cast, and its split casts whose downcast kept was stored out of order (`n_kept_unsorted`; empty without split casts) |
+| `direction_marks` | dataset, platform, `direction` (`A`, `D`, `U`, `none`), `stored` (`down`, `up`, `flat`, `no_pres`), `class` (`full`, `down`, `up`, `neither`, `no_pres`) | ctddump 0.39's records by their `DIRECTION` mark (`convert/upcast/<stem>.direction.tsv`): `n_records` (see [Direction marks](#direction-marks)). Whole files, before the region and QC filters |
 | `conversion_records` | dataset | why `checkpres` counts more profiles than `convert` (see [Records and profiles](#records-and-profiles)): source files and their records from the header (`n_files`, `n_records`), records checked and without pressure from `checkpres` (`n_checked`, `n_no_pres`), profiles after the merge (`n_converted`), the records the merge joined to another (`n_merged_records`, checked less converted) and records neither checked nor without pressure (`n_unchecked`) |
 | `conversion_dates` | dataset | the dates each product covers either side of `convert`, which records none (see [Product dates](#product-dates)): the source files and those dated from the header (`n_files`, `n_files_dated`), how they are dated (`date_source`: `time_coverage_start`, `file_name` or both), the first date declared and, when every file is a daily file dated by its name, the last (`declared_first`, `declared_last`), and the first and last profile inside the region before `dedup` (`region_first`, `region_last`), as ISO dates |
 | `conversion_dropqc` | dataset | the profiles ctddump's `dropqc` dropped (time or position flag neither good nor missing), from the platform reports before and after it, and where they were as far as the reports tell: `n_moving` on a platform that moved, so unplaced; on a fixed platform (one point before the step) the batch stamped there, `n_sea` or `n_land`, the land ones by cause as on the Depth page; `n_not_stamped` on a fixed platform the batch holds nowhere at that point. seastamp runs after `dropqc`, so a dropped profile has no stamp of its own |
@@ -380,12 +381,13 @@ merges.
 | `merged` | Two or more listed source profiles, or one with fewer levels than the profile: the rest came from a source profile the list does not hold. |
 | `monotonic` | No listed source profile. It never steps down, though it may repeat a pressure, and it may still be a merge of parts each stored in order, which the list cannot show. |
 | `upcast_trimmed` | A full cast in one record (`droppres`'s `one_record`): its levels after the deepest were dropped, and the downcast is left. |
-| `upcast_dropped` | A cast split over records (`split_records`): its upcast records were dropped, and the downcast records are left. |
+| `upcast_dropped` | A cast split over records (`split_records`): its upcast records were dropped, and the downcast records are left, stored in order. |
+| `upcast_dropped_unsorted` | The same, but a downcast record kept was itself stored out of order ([The downcast kept](#the-downcast-kept)). |
 | `upcast_only` | Upcast records only (`up_only`): kept and sorted, as the only copy. |
 | `kept_whole` | A full cast kept with both passes (`kept_whole`), because its upcast holds the only temperature or salinity: the sort interleaves them, as before ctddump 0.38. |
 | empty | The dataset has neither list (ctddump before 0.37). |
 
-The last four come from ctddump 0.38's list of full casts and take
+The last five come from ctddump 0.38's list of full casts and take
 precedence over the pressure order list, which holds a full cast in one
 record as `non_monotonic` and the upcast record of a split cast as what made
 it `merged`. A listed profile that matches nothing was dropped by a later
@@ -409,7 +411,38 @@ position within 0.0001°, one to one, else it stops; a cast that matches
 nothing was dropped by `dropna` or `dedup`. The case decides `pres_order`
 ([The stored pressure order](#the-stored-pressure-order)); the settings of
 the check are in `rules.pres_order.upcast_settings` of `meta.json`, per
-dataset.
+dataset, and the case of each order in `cast_orders` and `case_labels`.
+
+### The downcast kept
+
+A split cast is a downcast record and an upcast record (or more) of one
+file, platform, time and position. Dropping the upcast leaves the downcast
+record, which can itself step back in pressure here and there, as a record
+stored alone can; the sort then still reorders its levels. In `droppres`'s
+list, a cast's `profile_no` lists its records and `profile_no_dropped` the
+upcast records dropped: the rest are the downcast records kept. A kept
+record is stored out of order when the pressure order list
+(`convert/checkpres/<stem>.profiles.tsv`, over whole files) holds it, on
+the same file, platform and `profile_no`; its `max_decrease` is the largest
+step back. Such a cast is filed `upcast_dropped_unsorted`, the others
+`upcast_dropped`. A cast in one record (`upcast_trimmed`) cannot be told
+this way: its downcast and its upcast are one record, which the list always
+holds.
+
+### Direction marks
+
+The in situ format marks each record `A` (ascending), `D` (descending) or
+`U` (unknown) in its `DIRECTION` variable. ctddump 0.39 reads the mark and
+counts every record of a product's files by mark, by how it is stored (its
+last pressure deeper than its first, `down`; shallower, `up`; equal or a
+single level, `flat`; or `no_pres`) and by `markpres`'s class at the run's
+settings (`full`, a downcast and an upcast in one record; `down`; `up`;
+`neither`; `no_pres`), in `convert/upcast/<stem>.direction.tsv`. A missing
+mark (a fill value, or a file without the variable) is `none`.
+`direction_marks` keeps those counts per platform. They are over whole
+files, before the region and QC filters. Products that read the same files
+count the same records, so their rows must not be added: the Arctic and
+Mediterranean NRT global products share many platforms.
 
 ### Records and profiles
 
