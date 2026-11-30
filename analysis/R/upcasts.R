@@ -15,7 +15,8 @@ order_colours <- c(
   "Stored down and up" = "#cc3355",
   "Merged from several" = "#f0a33a",
   "Full cast, upcast trimmed" = "#2a78d6",
-  "Down and up records, upcast dropped" = "#1baf7a",
+  "Down and up records, downcast in order" = "#1baf7a",
+  "Down and up records, downcast out of order" = "#0b6e4f",
   "Upcast records only" = "#7d5ba6",
   "Full cast kept whole" = "#333333"
 )
@@ -59,7 +60,7 @@ if (!is.null(profiles)) {
 # The NRT levels compared, from the item cube: the products with a full cast
 # among their NRT profiles only.
 cube <- read_table("items_cube")
-cast_orders <- unname(unlist(orders$cast_orders))
+cast_orders <- unname(unlist(orders$cast_order_values %||% orders$cast_orders))
 if (!is.null(cube)) {
   with_casts <- cube |>
     filter(pres_order %in% cast_orders) |>

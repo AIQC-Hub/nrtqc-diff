@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-30
+
+### Added
+
+- **Direction marks** (`analyses_format` 16): `direction_marks`, ctddump
+  0.39's records by their `DIRECTION` mark (`A`, `D`, `U`, `none`), how
+  they are stored and `markpres`'s class, per product and platform, over
+  whole files. A section on the Pressure order and upcasts page.
+- **The downcast kept of a split cast**: `pres_order` gains
+  `upcast_dropped_unsorted`, a split cast whose downcast record kept was
+  itself stored out of order (it is in the pressure order list);
+  `upcast_dropped` is now the split casts whose downcast was stored in
+  order. `upcast_casts` gains `n_kept_unsorted`, `kept_decrease_median`,
+  `n_files_kept_unsorted`, `n_tested_kept_unsorted` and
+  `n_obs_tested_kept_unsorted`, `conversion_pressure_order` gains
+  `n_upcast_dropped_unsorted`, and `rules.pres_order` in `meta.json` gains
+  `cast_order_values`, `unsorted_downcast_order` and `case_labels`.
+
+### Changed
+
+- The label of `upcast_dropped` is now "Down and up records, downcast in
+  order".
+
 ## [0.19.0] - 2026-11-30
 
 ### Added
