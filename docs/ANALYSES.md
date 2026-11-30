@@ -1,6 +1,6 @@
 # The analyses
 
-The Analyses menu of the site holds eight pages of figures and tables. Their
+The Analyses menu of the site holds ten pages of figures and tables. Their
 figures are meant to be reused in a manuscript, so they are drawn locally,
 in R with ggplot2, rather than in the browser like the rest of the site.
 
@@ -207,7 +207,7 @@ name or columns.
 
 | Table | One row per | Holds |
 | --- | --- | --- |
-| `conversion_steps` | dataset, ctddump step | platforms, profiles and observations left. The last step is what nrtqclib checked: `analyse` warns if an output holds anything else |
+| `conversion_steps` | dataset, ctddump step | platforms, profiles and observations left, in the order the run's ctddump runs its steps (`step_order`): `convert`, `dropqc`, `filter`, `droppres`, `dropna`, `dedup` for ctddump 0.38, which `analyse` tells by the `clean/droppres` reports; `convert`, `dropqc`, `dropna`, `filter`, `dedup` before. `droppres` drops levels, never a profile. The last step is what nrtqclib checked: `analyse` warns if an output holds anything else |
 | `conversion_data_mode` | dataset, step, variable, mode | observations per data mode, as converted and as kept; the mode is empty where ctddump found none, missing levels included |
 | `conversion_duplicates` | dataset | profiles ctddump marked as duplicates (every member of a group, the one kept too), and the platforms they are on |
 | `conversion_dup_kinds` | dataset, kind, match | duplicate groups `within` one platform, `across` platforms (one profile each), or `both` (several platforms, one repeating the cast): groups, profiles in them, profiles removed. `match` (`confirmed`, `same_time`, `candidate`) only when the groups were checked; summed over it the counts are the same |
@@ -216,7 +216,11 @@ name or columns.
 | `conversion_dup_kept` | dataset, kept by | duplicate groups and the profiles in them, by which member reached nrtqclib's output (see [Checking the duplicate groups](#checking-the-duplicate-groups)) |
 | `conversion_dup_platforms` | dataset, platform set | the 15 commonest sets of platform codes sharing casts, over groups `across` and `both`, then the rest in one row |
 | `conversion_files` | dataset, variable | source files carrying it |
-| `conversion_pressure_order` | dataset | ctddump's `checkpres` summary (`convert/checkpres/<stem>.summary.tsv`, ctddump 0.37 or later): profiles, platforms and files checked before the merge sorts by pressure, profiles without pressure, and those whose pressure steps down, `reversed` and `non_monotonic`, with the platforms and files holding them. Then from the profile list beside it (see [The stored pressure order](#the-stored-pressure-order)): the listed profiles found in nrtqclib's output (`n_reversed_matched`, `n_non_monotonic_matched`) and the output's profiles merged from several source profiles (`n_merged`) |
+| `conversion_pressure_order` | dataset | ctddump's `checkpres` summary (`convert/checkpres/<stem>.summary.tsv`, ctddump 0.37 or later): profiles, platforms and files checked before the merge sorts by pressure, profiles without pressure, and those whose pressure steps down, `reversed` and `non_monotonic`, with the platforms and files holding them. Then from the profile list beside it (see [The stored pressure order](#the-stored-pressure-order)): the listed profiles found in nrtqclib's output (`n_reversed_matched`, `n_non_monotonic_matched`) and the output's profiles merged from several source profiles (`n_merged`), then filed under each full cast order (`n_upcast_trimmed`, `n_upcast_dropped`, `n_upcast_only`, `n_kept_whole`; empty without a `droppres` list) |
+| `pres_order_profiles` | dataset, stored pressure order (`pres_order`) | the profiles nrtqclib tested, every data mode and CORA included, their observations and platforms |
+| `upcast_casts` | dataset, full cast case (`one_record`, `split_records`, `up_only`, `kept_whole`) | ctddump 0.38's full casts (see [Full casts](#full-casts)): in the cleaned data, from `droppres` (`clean/droppres/<stem>.profiles.tsv`; `n_casts`, `n_platforms`, `n_levels_kept`, `n_levels_dropped`), over whole files from `markpres` (`convert/upcast/<stem>.profiles.tsv`; `n_files_casts`, `n_files_levels_dropped`), and those nrtqclib tested after `dropna` and `dedup` (`n_tested`, `n_obs_tested`) |
+| `upcast_settings` | dataset, setting of the upcast check | the counts of `markpres`'s summary over whole files at the defaults and with one setting changed at a time (`convert/upcast/sweep/<setting>/<stem>.summary.tsv`): `setting`, `changed` (`default`, `levels`, `rise` or `dbar`), the three settings and the counts of casts, records and levels |
+| `upcast_platforms` | dataset, platform with a full cast | `droppres`'s counts per platform in the cleaned data (`clean/droppres/<stem>.platforms.tsv`), with its first and last cast |
 | `conversion_records` | dataset | why `checkpres` counts more profiles than `convert` (see [Records and profiles](#records-and-profiles)): source files and their records from the header (`n_files`, `n_records`), records checked and without pressure from `checkpres` (`n_checked`, `n_no_pres`), profiles after the merge (`n_converted`), the records the merge joined to another (`n_merged_records`, checked less converted) and records neither checked nor without pressure (`n_unchecked`) |
 | `conversion_dates` | dataset | the dates each product covers either side of `convert`, which records none (see [Product dates](#product-dates)): the source files and those dated from the header (`n_files`, `n_files_dated`), how they are dated (`date_source`: `time_coverage_start`, `file_name` or both), the first date declared and, when every file is a daily file dated by its name, the last (`declared_first`, `declared_last`), and the first and last profile inside the region before `dedup` (`region_first`, `region_last`), as ISO dates |
 | `conversion_dropqc` | dataset | the profiles ctddump's `dropqc` dropped (time or position flag neither good nor missing), from the platform reports before and after it, and where they were as far as the reports tell: `n_moving` on a platform that moved, so unplaced; on a fixed platform (one point before the step) the batch stamped there, `n_sea` or `n_land`, the land ones by cause as on the Depth page; `n_not_stamped` on a fixed platform the batch holds nowhere at that point. seastamp runs after `dropqc`, so a dropped profile has no stamp of its own |
@@ -360,7 +364,8 @@ repeat tables says how each profile was stored, so the results can be read
 with and without them. Summed over it, the tables are what they were
 without it.
 
-ctddump's `checkpres` lists each source profile whose pressure steps down
+ctddump's `checkpres` (since 0.38, `markpres --order-report`) lists each
+source profile whose pressure steps down
 (`convert/checkpres/<stem>.profiles.tsv`). Its profile number counts within
 one source file, so a listed profile is matched to nrtqclib's output on its
 file, platform and `profile_time` exactly and its position within 0.0001°
@@ -374,13 +379,37 @@ merges.
 | `non_monotonic` | The same, stored down and up again. |
 | `merged` | Two or more listed source profiles, or one with fewer levels than the profile: the rest came from a source profile the list does not hold. |
 | `monotonic` | No listed source profile. It never steps down, though it may repeat a pressure, and it may still be a merge of parts each stored in order, which the list cannot show. |
-| empty | The dataset has no list (ctddump before 0.37). |
+| `upcast_trimmed` | A full cast in one record (`droppres`'s `one_record`): its levels after the deepest were dropped, and the downcast is left. |
+| `upcast_dropped` | A cast split over records (`split_records`): its upcast records were dropped, and the downcast records are left. |
+| `upcast_only` | Upcast records only (`up_only`): kept and sorted, as the only copy. |
+| `kept_whole` | A full cast kept with both passes (`kept_whole`), because its upcast holds the only temperature or salinity: the sort interleaves them, as before ctddump 0.38. |
+| empty | The dataset has neither list (ctddump before 0.37). |
 
-A listed profile that matches nothing was dropped by a later ctddump step:
-outside the region, `dropqc`, `dropna`, `filter` or `dedup`. After the
+The last four come from ctddump 0.38's list of full casts and take
+precedence over the pressure order list, which holds a full cast in one
+record as `non_monotonic` and the upcast record of a split cast as what made
+it `merged`. A listed profile that matches nothing was dropped by a later
+ctddump step: outside the region, `dropqc`, `dropna`, `filter` or `dedup`. After the
 sort, `pressure_increasing` can only find repeated pressures (band 1);
 `pressure_repeats` tells a level written twice (`copied`) from a repeat with
 other values.
+
+### Full casts
+
+ctddump 0.38 keeps the downcast of a full down-and-up CTD cast and drops its
+upcast, so that the sort no longer interleaves the two passes. `markpres`
+finds the casts in each source file's stored order, before the merge, and
+marks the upcast levels; `droppres` drops them after `dropqc` and `filter`,
+before `dropna`, `markdup` and `dedup`. `droppres` lists every cast it
+handled, inside the region (`clean/droppres/<stem>.profiles.tsv`), with its
+file, platform, time to the second and position, which find it after the
+merge: a cast is one profile there. `analyse` matches each cast to
+nrtqclib's output on the platform, `profile_timestamp` to the second and the
+position within 0.0001°, one to one, else it stops; a cast that matches
+nothing was dropped by `dropna` or `dedup`. The case decides `pres_order`
+([The stored pressure order](#the-stored-pressure-order)); the settings of
+the check are in `rules.pres_order.upcast_settings` of `meta.json`, per
+dataset.
 
 ### Records and profiles
 
@@ -556,6 +585,7 @@ the theme, the palettes and `save_figure()`.
 | Script | Figures |
 | --- | --- |
 | `conversion.R` | `conversion_steps`, `conversion_data_mode`, `conversion_duplicates`, `conversion_pressure_order`, `conversion_coverage`, `conversion_coverage_years` |
+| `upcasts.R` | `upcast_orders`, `upcast_status`, `upcast_tests` |
 | `depth.R` | `depth_land_qc`, `depth_land_map`, `depth_elevation`, `depth_land_cause` |
 | `input_flags.R` | `input_flags_shares` |
 | `data_mode.R` | `dm_groups`, `dm_share`, `dm_threshold`, `dm_probable` |
