@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-30
+
 ### Added
 
 - **Direction marks** (`analyses_format` 16): `direction_marks`, ctddump
