@@ -9,7 +9,7 @@ execute:
 
 Every input here starts as NetCDF files of a Copernicus Marine in situ
 product. [ctddump](https://aiqc-hub.github.io/ctddump/) converts them to one
-flat table per product, then cleans and de-duplicates it in four steps.
+flat table per product, then cleans and de-duplicates it in five steps.
 [seastamp](https://aiqc-hub.github.io/seastamp/) adds the distance to the
 coast and the sea floor depth, and nrtqclib runs its tests on the result. This
 page follows the profiles through those steps, from the reports ctddump
@@ -44,14 +44,17 @@ meta === null ? app.analysesMissing() : html``
 
 ## The steps
 
-ctddump drops, in this order: profiles whose time or position its source
-flags as bad, profiles with no value in any variable, profiles outside the
-product's region (the global product covers the world, and only its part
-of the region is kept), and duplicate profiles, which have
-[a section of their own](#duplicates-within-a-product). What is left after
-the last step is what nrtqclib checked: seastamp adds columns, not rows, and
-the analyses check that each nrtqclib output holds exactly the profiles and
-observations ctddump kept.
+ctddump 0.38 drops, in this order: profiles whose time or position its
+source flags as bad, profiles outside the product's region (the global
+product covers the world, and only its part of the region is kept), the
+upcast of every full down-and-up cast, profiles with no value in any
+variable, and duplicate profiles, which have
+[a section of their own](#duplicates-within-a-product). The upcasts are
+levels, not profiles: a cast keeps its downcast, and
+[Pressure order and upcasts](analyses-upcasts.qmd) follows them. What is
+left after the last step is what nrtqclib checked: seastamp adds columns,
+not rows, and the analyses check that each nrtqclib output holds exactly the
+profiles and observations ctddump kept.
 
 ```{ojs}
 steps = meta ? app.loadAnalysisTable("conversion_steps") : null
@@ -63,15 +66,16 @@ stepRows = steps
   : []
 meta ? app.analysisFigure(
   "conversion_steps",
-  "Profiles left after each ctddump step, as a share of the profiles converted. The last point is what nrtqclib checked.",
-  "Line chart of the share of profiles kept after each step, one panel per region."
+  "Profiles and observations left after each ctddump step, as a share of those converted. The last point is what nrtqclib checked. Dropping the upcasts removes observations, never a profile.",
+  "Line charts of the share of profiles and of observations kept after each step, one panel per region."
 ) : html``
 ```
 
 ```{ojs}
 stepHeadings = ({
-  convert: "Converted", dropqc: "After QC", dropna: "After all missing",
-  filter: "In region", dedup: "Without duplicates"
+  convert: "Converted", dropqc: "After QC", filter: "In region",
+  droppres: "Without upcasts", dropna: "After all missing",
+  dedup: "Without duplicates"
 })
 meta ? table(stepRows, [
   { key: "name", label: "Product", align: "left", format: (v) => v },
@@ -189,9 +193,12 @@ source file stores. ctddump's
 looks at the profiles before the sort, for pressure stepping down somewhere
 in the profile. A **reversed** profile is stored from the bottom up, and
 the sort puts it right; a **non-monotonic** one goes down and up again
-(loops, spikes in pressure or misplaced levels), and the sort hides it.
-The shares are of every profile converted, before cleaning, not only the
-NRT profiles the flag pages compare.
+(loops, spikes in pressure, misplaced levels or full casts), and the sort
+hides it. The shares are of every profile converted, before cleaning, not
+only the NRT profiles the flag pages compare. Since ctddump 0.38, the full
+casts among them keep only their downcast:
+[Pressure order and upcasts](analyses-upcasts.qmd) says which profiles
+nrtqclib tested were stored each way, and how their flags differ.
 
 ```{ojs}
 meta ? app.analysisFigure(
@@ -226,7 +233,8 @@ out of order: in the Baltic regional product, platforms of 1992 to 2009,
 and in the Arctic CORA nearly all of them one platform's casts of 1953 to
 1990. ctddump's reports list the platforms and every such profile.
 
-What the sort means for the flag pages:
+What the sort means for the flag pages, where a profile was not handled as a
+full cast:
 
 - **nrtqclib's pressure increasing check can fail only a repeated
   pressure**, which the sort keeps; a profile out of order never reaches it
@@ -239,7 +247,7 @@ What the sort means for the flag pages:
 ## Data modes
 
 The data mode of every temperature observation, at the two ends of the
-pipeline: as converted (step 1) and as kept (after step 5, the profiles
+pipeline: as converted (step 1) and as kept (after the last step, the profiles
 nrtqclib checked). A profile with a delayed mode observation is compared
 separately on the rest of the site, because its input flags are likely to be
 an operator's: see [Delayed mode in NRT products](analyses-data-mode.qmd).
@@ -249,7 +257,7 @@ come from its own reprocessing, and that page leaves it out.
 ```{ojs}
 meta ? app.analysisFigure(
   "conversion_data_mode",
-  "Temperature observations by data mode, as converted (step 1) and as kept (after step 5). No data mode: the file gives none for the observation.",
+  "Temperature observations by data mode, as converted (step 1) and as kept (after the last step). No data mode: the file gives none for the observation.",
   "Stacked bars of the data mode share per product, before and after cleaning."
 ) : html``
 ```
@@ -349,7 +357,7 @@ comparison does not depend on its flags.
 ```{ojs}
 meta ? app.analysisFigure(
   "conversion_duplicates",
-  "Profiles removed as duplicates, as a share of the profiles in the region before step 5, by the kind of group they were in. The label gives the total and, in brackets, the number removed.",
+  "Profiles removed as duplicates, as a share of the profiles in the region before the last step, by the kind of group they were in. The label gives the total and, in brackets, the number removed.",
   "Stacked bars per product of the share of profiles removed as duplicates, split within one platform, across platforms, and both."
 ) : html``
 ```
@@ -366,7 +374,7 @@ dupRows = (dups ?? []).map((r) => ({
 })).map((r) => ({ ...r, removed: r.within_removed + r.across_removed + r.both_removed })).sort(byDataset)
 meta ? table(dupRows, [
   { key: "dataset_id", label: "Product", align: "left", format: name },
-  { key: "n_profiles", label: "Profiles", title: "Profiles in the region, before step 5" },
+  { key: "n_profiles", label: "Profiles", title: "Profiles in the region, before the last step" },
   { key: "n_duplicate_profiles", label: "In a group", title: "Profiles sharing their date and position with another, the one kept included" },
   { key: "removed", label: "Removed" },
   { key: "share", label: "Share removed", format: (_, r) => app.formatShare(r.removed, r.n_profiles) },

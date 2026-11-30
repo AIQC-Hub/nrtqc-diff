@@ -1,0 +1,305 @@
+---
+title: "Pressure order and upcasts"
+format:
+  html:
+    page-layout: full
+execute:
+  echo: false
+---
+
+A CTD cast goes down to depth and comes back up. Many source files store
+both passes, in one record or as separate records of one platform, time and
+position. [ctddump](https://aiqc-hub.github.io/ctddump/) sorts every
+profile by increasing pressure when it merges the converted files, and a
+sort would interleave the two passes: every pressure would hold one level
+from the way down and one from the way up, and every test that compares a
+level with its neighbours would compare the two passes. Since version 0.38,
+ctddump keeps the downcast, the standard CTD profile, and drops the upcast.
+This page says which profiles that touched, how the profiles nrtqclib
+tested were stored, and how their flags differ by the way they were stored.
+[Data conversion](analyses-conversion.qmd#pressure-order) gives the
+pressure order of every source profile, before cleaning.
+
+```{ojs}
+//| output: false
+app = import(new URL("assets/js/app.js", document.baseURI).href)
+meta = app.loadAnalyses()
+name = (id) => app.datasetName(meta, id)
+byDataset = (a, b) => app.datasetOrder(meta, a.dataset_id) - app.datasetOrder(meta, b.dataset_id)
+table = app.analysisTable
+orderRules = meta?.rules?.pres_order ?? {}
+orderLabel = (key) => orderRules.labels?.[key] ?? key
+```
+
+```{ojs}
+meta === null ? app.analysesMissing() : html``
+```
+
+## How ctddump finds a full cast
+
+ctddump's [`markpres`](https://aiqc-hub.github.io/ctddump/commands/markpres.html)
+reads each record of a source file in the order the file stores it, before
+the merge, and finds its deepest level. A pass down to it, and a pass back
+up from it, must each have enough levels and span enough of the record's
+pressure range, and enough decibars, to count. What it finds falls into four
+cases:
+
+- **Full cast, upcast trimmed**: both passes in one record. The levels after
+  the deepest are dropped.
+- **Down and up records, upcast dropped**: a cast split over records of one
+  file, platform, time and position, which the merge joins into one
+  profile. The upcast records are dropped whole, and the downcast records
+  kept.
+- **Upcast records only**: no downcast record to keep. They are the only
+  copy, so they are kept and sorted, which turns them the right way round.
+- **Full cast kept whole**: the upcast holds the only temperature or
+  salinity of the cast. Dropping it would leave the profile without that
+  variable, so both passes are kept and sorted together, as before
+  version 0.38.
+
+Anything else is sorted as before: records stored bottom up, small steps
+back from ship heave, a stray level, or a record too short to tell.
+[`droppres`](https://aiqc-hub.github.io/ctddump/commands/droppres.html)
+drops the marked levels after the QC and region filters and before the
+other cleaning steps, so its counts are those of the data that is kept.
+
+```{ojs}
+settings = Object.entries(orderRules.upcast_settings ?? {})
+settingRows = settings.map(([id, s]) => ({ key: id, dataset_id: id, ...s })).sort(byDataset)
+meta && settingRows.length ? table(settingRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "upcast", label: "Upcasts", align: "left", format: (v) => v ?? "" },
+  { key: "min_upcast_levels", label: "Levels per pass", title: "Fewest levels a pass needs (--min-upcast-levels)" },
+  { key: "min_upcast_rise", label: "Share of range", title: "Smallest rise of an upcast, and descent of a downcast, as a share of the record's pressure range (--min-upcast-rise)" },
+  { key: "min_upcast_dbar", label: "dbar", title: "Smallest rise, and descent, in dbar (--min-upcast-dbar)" }
+]) : meta ? app.analysesMissing("The upcast reports (ctddump 0.38 or later)") : html``
+```
+
+## Full casts by product
+
+The casts `droppres` handled inside each product's region, and how many of
+them nrtqclib tested: the rest were profiles with no value left, or
+duplicates of another profile, which the next two steps drop.
+
+```{ojs}
+casts = meta ? app.loadAnalysisTable("upcast_casts") : null
+steps = meta ? app.loadAnalysisTable("conversion_steps") : null
+stepObs = (id, step) => (steps ?? []).find((r) => r.dataset_id === id && r.step === step)?.n_obs
+castCases = ["one_record", "split_records", "up_only", "kept_whole"]
+caseLabel = (c) => orderLabel(orderRules.cast_orders?.[c] ?? c)
+castRows = casts
+  ? [...new Set(casts.map((r) => r.dataset_id))].map((id) => {
+      const mine = casts.filter((r) => r.dataset_id === id);
+      const row = { key: id, dataset_id: id };
+      for (const c of castCases) {
+        const r = mine.find((x) => x.case === c) ?? {};
+        row[c] = r.n_casts ?? 0;
+        row[`${c}_tested`] = r.n_tested ?? 0;
+      }
+      row.n_casts = mine.reduce((s, r) => s + r.n_casts, 0);
+      row.n_tested = mine.reduce((s, r) => s + r.n_tested, 0);
+      row.n_levels_dropped = mine.reduce((s, r) => s + r.n_levels_dropped, 0);
+      row.n_obs_region = stepObs(id, "filter");
+      return row;
+    }).sort(byDataset)
+  : []
+meta && casts ? table(castRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  ...castCases.map((c) => ({
+    key: c, label: caseLabel(c), title: `Casts in the region, and in brackets those nrtqclib tested`,
+    format: (v, r) => `${app.formatCount(v)} (${app.formatCount(r[`${c}_tested`])})`
+  })),
+  { key: "n_tested", label: "Tested", title: "Casts nrtqclib tested, every case", format: (v, r) => `${app.formatCount(v)} of ${app.formatCount(r.n_casts)}` },
+  { key: "n_levels_dropped", label: "Levels dropped", title: "Upcast levels droppres dropped" },
+  { key: "share", label: "Of the region's", title: "Levels dropped, as a share of the observations inside the region before droppres", format: (_, r) => app.formatSmallShare(r.n_levels_dropped, r.n_obs_region) }
+]) : meta ? app.analysesMissing("The upcast reports (ctddump 0.38 or later)") : html``
+```
+
+The casts split over records are all in the Mediterranean, in the global
+product and in CORA, which hold the split casts of the same few platforms;
+they account for nearly all the levels dropped. The Arctic global product's
+files hold split casts too, but outside the Arctic region. The Baltic's
+casts are single records, and short, so its counts move most with the
+settings, below. The Arctic regional product holds no cast, and the
+Mediterranean regional product only upcast records.
+
+## How the profiles tested were stored
+
+Every profile nrtqclib tested, NRT, delayed mode and CORA alike, by how its
+source files stored it. A full cast is filed by what ctddump did with it,
+whatever the pressure order check says of it; the other orders are those
+of [Data conversion](analyses-conversion.qmd#pressure-order), matched to
+the profiles tested.
+
+```{ojs}
+meta ? app.analysisFigure(
+  "upcast_orders",
+  "Profiles nrtqclib tested that were not stored in order, as a share of the product's profiles, by how they were stored. The label gives the total and, in brackets, the number of profiles.",
+  "Stacked bars per product of the share of tested profiles stored in each way other than in order."
+) : html``
+```
+
+```{ojs}
+orders = meta ? app.loadAnalysisTable("pres_order_profiles") : null
+orderKeys = (orderRules.orders ?? []).filter((k) => (orders ?? []).some((r) => r.pres_order === k))
+orderRows = orders
+  ? app.widen(orders, { index: ["dataset_id"], column: "pres_order", value: "n_profiles" })
+      .map((row) => ({ ...row, key: row.dataset_id, total: orderKeys.reduce((s, k) => s + (row[k] ?? 0), 0) }))
+      .sort(byDataset)
+  : []
+meta && orders ? table(orderRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "total", label: "Profiles tested" },
+  ...orderKeys.map((k) => ({
+    key: k, label: orderLabel(k),
+    format: (v, r) => k === "monotonic" ? app.formatShare(v, r.total) : `${app.formatCount(v)} (${app.formatSmallShare(v, r.total)})`
+  }))
+]) : meta ? app.analysesMissing("The pressure order lists (ctddump 0.37 or later)") : html``
+```
+
+What each order means for the tests:
+
+- **Stored in order** and **Stored bottom up**: the sort leaves them as
+  stored, or turns them the right way round. Nothing is interleaved.
+- **Full cast, upcast trimmed** and **Down and up records, upcast
+  dropped**: what nrtqclib tested is the downcast alone, in the order it was
+  measured.
+- **Upcast records only**: a single pass, turned the right way round; like a
+  profile stored bottom up.
+- **Stored down and up**, **Merged from several** and **Full cast kept
+  whole**: the sort still interleaves levels stored in another order, so a
+  spike, a gradient or a density inversion there may come from the sort
+  rather than from the water. The first two are the profiles that step back
+  without being a full cast by ctddump's rules, such as loops or heave.
+
+## Flags by how a profile was stored
+
+The NRT levels compared on [Flag differences in NRT](analyses-flags.qmd),
+split by how their profile was stored, for the products where nrtqclib
+tested a full cast among the NRT profiles. A bar is drawn only over enough
+levels to read.
+
+```{ojs}
+meta ? app.analysisFigure(
+  "upcast_status",
+  "Share of the NRT levels with an input flag that both sides flag, the input alone flags, or nrtqclib alone flags, by how the profile was stored.",
+  "Stacked bars of the flagged shares of NRT levels by stored order, one panel per product and variable."
+) : html``
+```
+
+```{ojs}
+meta ? app.analysisFigure(
+  "upcast_tests",
+  "Share of the NRT levels nrtqclib fails, by test and by how the profile was stored: the pressure check and the tests that compare a level with its neighbours in pressure.",
+  "Bars of the failing share of NRT levels per test and stored order, one panel row per product."
+) : html``
+```
+
+```{ojs}
+cube = meta ? app.loadAnalysisTable("items_cube") : null
+castOrders = Object.values(orderRules.cast_orders ?? {})
+testItems = ["pressure_increasing", "spike", "gradient", "digit_rollover", "density_inversion"]
+testRows = cube
+  ? (() => {
+      const withCasts = new Set(cube.filter((r) => castOrders.includes(r.pres_order)).map((r) => r.dataset_id));
+      const groups = new Map();
+      for (const r of cube) {
+        if (!withCasts.has(r.dataset_id) || r.pres_order == null) continue;
+        const key = `${r.dataset_id}|${r.variable}|${r.pres_order}`;
+        if (!groups.has(key)) {
+          groups.set(key, { key, dataset_id: r.dataset_id, variable: r.variable, pres_order: r.pres_order, n: 0, flagged: 0,
+            ...Object.fromEntries(testItems.map((t) => [t, 0])) });
+        }
+        const g = groups.get(key);
+        g.n += r.n_obs;
+        if (r.status === "agree_bad" || r.status === "original_only") g.flagged += r.n_obs;
+        for (const t of testItems) if (Number(r[t]) > 0) g[t] += r.n_obs;
+      }
+      const order = (k) => (orderRules.orders ?? []).indexOf(k);
+      return [...groups.values()].sort((a, b) =>
+        byDataset(a, b) || a.variable.localeCompare(b.variable) || order(a.pres_order) - order(b.pres_order));
+    })()
+  : []
+checkName = (item) => app.qcCheck(item).label
+meta && cube ? table(testRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "variable", label: "Variable", align: "left", format: (v) => meta.variables.find((x) => x.name === v)?.label ?? v },
+  { key: "pres_order", label: "Stored", align: "left", format: orderLabel },
+  { key: "n", label: "Levels" },
+  { key: "flagged", label: "Input flags", title: "Levels the input flags bad", format: (v, r) => app.formatSmallShare(v, r.n) },
+  ...testItems.map((t) => ({ key: t, label: checkName(t), title: `Levels nrtqclib's ${t.replaceAll("_", " ")} check fails`, format: (v, r) => app.formatSmallShare(v, r.n) }))
+]) : html``
+```
+
+The table gives the same shares as the figures, with the levels behind each,
+so a share over a few levels can be told from one over many. Two things to
+keep in mind when reading them:
+
+- **An order can rest on a few platforms.** In the Mediterranean global
+  product, most levels of the casts in one record come from two platforms
+  whose records store many levels at one pressure, with different values. nrtqclib's pressure
+  check fails every such repeat, and density inversion compares levels whose
+  order within one pressure is the stored one, so their high shares say
+  more about the pressure resolution than about the upcast.
+- **Each order is a different set of casts.** A downcast left by dropping the
+  upcast is compared here with the profiles stored in order, not with the
+  same cast before ctddump 0.38.
+
+## The settings
+
+`markpres` counted the casts again at other settings, over whole files,
+before the region and QC filters: at its defaults, and with one setting
+changed at a time. Products with no cast at any setting are left out. A
+pair of a downcast record and an upcast record is clear cut, so the split
+casts barely move; the casts in one record move more where they are short.
+The records whose outcome changes are plotted in ctddump's
+[upcast report](https://aiqc-hub.github.io/ctddump-report-example/upcast-plots.html).
+
+```{ojs}
+sweep = meta ? app.loadAnalysisTable("upcast_settings") : null
+sweepIds = sweep ? new Set(sweep.filter((r) => (r.n_one_record + r.n_split_records + r.n_up_only + r.n_kept_whole) > 0).map((r) => r.dataset_id)) : new Set()
+changedLabel = ({ default: "Default", levels: "Levels per pass", rise: "Share of range", dbar: "dbar" })
+changedOrder = ["default", "levels", "rise", "dbar"]
+meta && sweep ? table(
+  sweep.filter((r) => sweepIds.has(r.dataset_id)).map((r) => ({ ...r, key: `${r.dataset_id}|${r.setting}` }))
+    .sort((a, b) => byDataset(a, b)
+      || changedOrder.indexOf(a.changed) - changedOrder.indexOf(b.changed)
+      || a.min_upcast_levels - b.min_upcast_levels || a.min_upcast_rise - b.min_upcast_rise
+      || a.min_upcast_dbar - b.min_upcast_dbar),
+  [
+    { key: "dataset_id", label: "Product", align: "left", format: name },
+    { key: "changed", label: "Changed", align: "left", format: (v) => changedLabel[v] ?? v },
+    { key: "min_upcast_levels", label: "Levels" },
+    { key: "min_upcast_rise", label: "Share" },
+    { key: "min_upcast_dbar", label: "dbar" },
+    { key: "n_one_record", label: caseLabel("one_record") },
+    { key: "n_split_records", label: caseLabel("split_records") },
+    { key: "n_up_only", label: caseLabel("up_only") },
+    { key: "n_kept_whole", label: caseLabel("kept_whole") },
+    { key: "n_levels_dropped", label: "Levels dropped" }
+  ]
+) : html``
+```
+
+## Platforms
+
+The platforms with a full cast inside a product's region, by the levels
+dropped. ctddump's reports list every cast.
+
+```{ojs}
+castPlatforms = meta ? app.loadAnalysisTable("upcast_platforms") : null
+meta && castPlatforms ? table(
+  castPlatforms.map((r) => ({ ...r, key: `${r.dataset_id}|${r.platform_code}` })).sort((a, b) => byDataset(a, b) || b.n_levels_dropped - a.n_levels_dropped),
+  [
+    { key: "dataset_id", label: "Product", align: "left", format: name },
+    { key: "platform_code", label: "Platform", align: "left", format: (v) => v },
+    { key: "n_one_record", label: caseLabel("one_record") },
+    { key: "n_split_records", label: caseLabel("split_records") },
+    { key: "n_up_only", label: caseLabel("up_only") },
+    { key: "n_kept_whole", label: caseLabel("kept_whole") },
+    { key: "n_levels_dropped", label: "Levels dropped" },
+    { key: "first_date", label: "First", align: "left", format: (v) => v ?? "" },
+    { key: "last_date", label: "Last", align: "left", format: (v) => v ?? "" }
+  ]
+) : html``
+```

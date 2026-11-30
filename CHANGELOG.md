@@ -7,6 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-30
+
+### Added
+
+- **Full casts in the stored pressure order** (`analyses_format` 15):
+  ctddump 0.38 keeps the downcast of a full down-and-up cast and drops its
+  upcast. `pres_order` gains four orders from `droppres`'s list of casts,
+  which take precedence over the pressure order list: `upcast_trimmed` (a
+  cast in one record), `upcast_dropped` (a cast split over records),
+  `upcast_only` (upcast records only, kept and sorted) and `kept_whole`
+  (both passes kept, because the upcast holds the only temperature or
+  salinity). A cast is matched to nrtqclib's output on platform, time to
+  the second and position, one to one.
+- `upcast_casts` (the casts per case, over whole files, in the cleaned data
+  and tested), `upcast_settings` (the counts at other settings of the
+  check), `upcast_platforms` (the casts per platform) and
+  `pres_order_profiles` (every profile tested, per order).
+  `conversion_pressure_order` gains `n_upcast_trimmed`, `n_upcast_dropped`,
+  `n_upcast_only` and `n_kept_whole`, and `rules.pres_order` in `meta.json`
+  gains `cast_orders` and `upcast_settings`.
+- **Pressure order and upcasts**, a new page under Analyses, with the
+  figures `upcast_orders`, `upcast_status` and `upcast_tests`
+  (`analysis/R/upcasts.R`).
+
+### Changed
+
+- `conversion_steps` follows ctddump 0.38's steps when its `droppres`
+  reports are there: `convert`, `dropqc`, `filter`, `droppres`, `dropna`,
+  `dedup`. Without them, the steps of earlier versions are read as before.
+  The `conversion_steps` figure shows observations beside profiles, since
+  `droppres` drops levels only.
+
 ## [0.18.0] - 2026-11-18
 
 ### Added

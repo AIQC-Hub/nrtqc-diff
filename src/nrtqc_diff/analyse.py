@@ -76,6 +76,7 @@ from nrtqc_diff.flags import (
     usable_flag,
 )
 from nrtqc_diff.reports import (
+    CAST_CASES,
     DUP_TIME_CLASSES,
     DUP_VALUE_CLASSES,
     dropped_platform_table,
@@ -84,6 +85,8 @@ from nrtqc_diff.reports import (
     pressure_order_profiles,
     report_tables,
     time_class,
+    upcast_cast_profiles,
+    upcast_settings,
     value_classes,
     value_columns,
     value_floats,
@@ -92,7 +95,7 @@ from nrtqc_diff.reports import (
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 14
+ANALYSES_FORMAT: int = 15
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -188,18 +191,35 @@ OPTIONAL_FIRST_COLUMNS: List[str] = ["profile_timestamp", "longitude", "latitude
 #: ``non_monotonic`` (down and up again).
 LISTED_KINDS: List[str] = ["reversed", "non_monotonic"]
 
+#: The order a profile is filed under for each case of a full cast that
+#: ctddump 0.38's ``droppres`` lists (:data:`~nrtqc_diff.reports.CAST_CASES`).
+CAST_ORDERS: Dict[str, str] = dict(
+    zip(CAST_CASES, ["upcast_trimmed", "upcast_dropped", "upcast_only", "kept_whole"])
+)
+
 #: How each profile nrtqclib tested was stored in its source files, before
 #: ctddump's ``concat convert`` merged and sorted it by pressure
 #: (``pres_order`` in ``items_cube``, ``items_response`` and the pressure
 #: repeat tables). ``reversed`` and ``non_monotonic``: one listed source
 #: profile, all of it. ``merged``: more than one source profile at the same
 #: file, platform, time and position, at least one of them listed, merged
-#: into one and interleaved by the sort (a downcast and an upcast stored
-#: apart). ``monotonic``: no listed source profile; it never steps down,
-#: though it may repeat a pressure, and it may still be a merge of parts each
-#: stored in order, which the list cannot show. Empty where the dataset has
-#: no ``checkpres`` list to say.
-PRES_ORDERS: List[str] = ["monotonic", *LISTED_KINDS, "merged"]
+#: into one and interleaved by the sort. ``monotonic``: no listed source
+#: profile; it never steps down, though it may repeat a pressure, and it may
+#: still be a merge of parts each stored in order, which the list cannot
+#: show. The last four are the full casts of ctddump 0.38's ``droppres``
+#: list, which take precedence over the pressure order list:
+#: ``upcast_trimmed``, a cast in one record whose levels after the deepest
+#: were dropped; ``upcast_dropped``, a downcast record whose upcast records
+#: were dropped; ``upcast_only``, upcast records only, kept and sorted; and
+#: ``kept_whole``, a cast kept with both passes, interleaved by the sort,
+#: because its upcast holds the only temperature or salinity. Empty where the
+#: dataset has no list to say.
+PRES_ORDERS: List[str] = [
+    "monotonic",
+    *LISTED_KINDS,
+    "merged",
+    *CAST_ORDERS.values(),
+]
 
 #: The :data:`PRES_ORDERS` in words, for meta.json.
 PRES_ORDER_LABELS: Dict[str, str] = {
@@ -207,6 +227,10 @@ PRES_ORDER_LABELS: Dict[str, str] = {
     "reversed": "Stored bottom up",
     "non_monotonic": "Stored down and up",
     "merged": "Merged from several",
+    "upcast_trimmed": "Full cast, upcast trimmed",
+    "upcast_dropped": "Down and up records, upcast dropped",
+    "upcast_only": "Upcast records only",
+    "kept_whole": "Full cast kept whole",
 }
 
 #: How close (degrees) a listed profile's position must be to the output's,
@@ -253,6 +277,9 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
         summaries.append(profile_summary(scan, dataset, config, spec))
     profiles = classify(pl.concat(summaries, how="diagonal_relaxed"), config, spec)
     profiles, pres_matched = with_pressure_orders(profiles, config, spec)
+    orders = pres_order_table(profiles)
+    if orders.height:
+        tables["pres_order_profiles"] = orders
 
     tables.update(depth_tables(profiles, config, spec))
     tables.update(data_mode_tables(profiles, config, spec))
@@ -309,6 +336,8 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
         reports["conversion_pressure_order"] = reports[
             "conversion_pressure_order"
         ].join(pres_matched, on="dataset_id", how="left")
+    if "upcast_casts" in reports:
+        reports["upcast_casts"] = upcast_tested(reports["upcast_casts"], profiles)
     tables.update(reports)
     if spec.ctddump_reports:
         drops = dropped_platform_table(config, spec.ctddump_reports)
@@ -515,56 +544,28 @@ def classify(
     return profiles.with_columns(land.alias("land")).with_columns(per_variable)
 
 
-def pressure_orders(
-    profiles: pl.DataFrame, listed: Optional[pl.DataFrame]
+def _listed_orders(
+    output: pl.DataFrame, listed: pl.DataFrame
 ) -> Tuple[pl.DataFrame, Dict[str, int]]:
     """
-    How each profile of one dataset was stored, from ctddump's ``checkpres``
-    list of the source profiles whose pressure steps down.
-
-    The list numbers profiles within a source file, before the merge, so a
-    listed profile is matched on its file, platform and ``profile_time``
-    exactly, and its position within
-    :data:`PRES_ORDER_POSITION_TOLERANCE`. Several listed profiles can match
-    one profile of the output: ctddump merges the source profiles of one
-    file, platform, time and position. A profile is ``merged`` when it
-    matches more than one, or has more levels than the one it matches (the
-    rest came from a source profile the list does not hold). A listed
-    profile that matches nothing was dropped by a later ctddump step
-    (outside the region, ``dropqc``, ``dropna``, ``filter`` or ``dedup``).
-
-    :param profiles: One dataset's profiles, from :func:`profile_summary`,
-                     with ``n_obs``.
-    :param listed: The list, from
-                   :func:`~nrtqc_diff.reports.pressure_order_profiles`, or
-                   None.
-    :return: The profile keys with ``pres_order`` (one of
-             :data:`PRES_ORDERS`, or null for every profile without a
-             list), and the counts: listed profiles matched, per kind
-             (``reversed``, ``non_monotonic``), and profiles of the output
-             filed ``merged``.
-    :raises ValueError: If the list has a kind not in :data:`LISTED_KINDS`,
-                        the output lacks the columns to match on, or a
-                        listed profile matches more than one profile of the
-                        output.
+    The order of each profile that ctddump's ``checkpres`` list holds a
+    source profile of, and the listed profiles matched per kind: see
+    :func:`pressure_orders`.
     """
-    keys = profiles.select(PROFILE_KEYS)
-    if listed is None:
-        return keys.with_columns(pl.lit(None, pl.Utf8).alias("pres_order")), {}
     unknown = sorted(set(listed["kind"].drop_nulls().to_list()) - set(LISTED_KINDS))
     if unknown:
         raise ValueError(
             f"The checkpres list has kinds {unknown}; expected one of {LISTED_KINDS}."
         )
     needed = ["filename", "profile_time", "longitude", "latitude", "n_obs"]
-    missing = [c for c in needed if c not in profiles.columns]
+    missing = [c for c in needed if c not in output.columns]
     if missing:
         raise ValueError(
             f"The NRT QC output lacks {missing}, which matching ctddump's "
             "checkpres list needs."
         )
     tolerance = PRES_ORDER_POSITION_TOLERANCE
-    output = profiles.select(
+    out = output.select(
         *PROFILE_KEYS,
         pl.col("filename").cast(pl.Utf8),
         pl.col("profile_time").cast(pl.Float64),
@@ -574,7 +575,7 @@ def pressure_orders(
     )
     pairs = (
         listed.with_row_index("_row")
-        .join(output, on=["filename", "platform_code", "profile_time"], how="inner")
+        .join(out, on=["filename", "platform_code", "profile_time"], how="inner")
         .filter(
             ((pl.col("_lon") - pl.col("longitude")).abs() <= tolerance)
             & ((pl.col("_lat") - pl.col("latitude")).abs() <= tolerance)
@@ -599,22 +600,136 @@ def pressure_orders(
             pl.when((pl.col("_k") > 1) | (pl.col("_n_out") > pl.col("_n_listed")))
             .then(pl.lit("merged"))
             .otherwise(pl.col("kind"))
-            .alias("pres_order"),
+            .alias("_listed"),
         )
     )
-    orders = keys.join(per_profile, on=PROFILE_KEYS, how="left").with_columns(
-        pl.col("pres_order").fill_null(PRES_ORDERS[0])
+    return per_profile, {k: int((pairs["kind"] == k).sum()) for k in LISTED_KINDS}
+
+
+def _cast_orders(output: pl.DataFrame, casts: pl.DataFrame) -> pl.DataFrame:
+    """
+    The order of each profile that ctddump's ``droppres`` list holds as a
+    full cast: see :func:`pressure_orders`.
+    """
+    needed = ["profile_timestamp", "longitude", "latitude"]
+    missing = [c for c in needed if c not in output.columns]
+    if missing:
+        raise ValueError(
+            f"The NRT QC output lacks {missing}, which matching ctddump's "
+            "droppres list needs."
+        )
+    tolerance = PRES_ORDER_POSITION_TOLERANCE
+    out = output.select(
+        *PROFILE_KEYS,
+        pl.col("profile_timestamp").cast(pl.Utf8).alias("_time"),
+        pl.col("longitude").cast(pl.Float64).alias("_lon"),
+        pl.col("latitude").cast(pl.Float64).alias("_lat"),
     )
-    counts = {k: int((pairs["kind"] == k).sum()) for k in LISTED_KINDS}
-    counts["merged"] = int((per_profile["pres_order"] == "merged").sum())
+    pairs = (
+        casts.select(
+            "platform_code",
+            pl.col("profile_timestamp").alias("_time"),
+            "longitude",
+            "latitude",
+            "case",
+        )
+        .with_row_index("_row")
+        .join(out, on=["platform_code", "_time"], how="inner")
+        .filter(
+            ((pl.col("_lon") - pl.col("longitude")).abs() <= tolerance)
+            & ((pl.col("_lat") - pl.col("latitude")).abs() <= tolerance)
+        )
+    )
+    if (
+        pairs["_row"].is_duplicated().any()
+        or pairs.select(PROFILE_KEYS).is_duplicated().any()
+    ):
+        raise ValueError(
+            "A cast of ctddump's droppres list and a profile of the NRT QC "
+            "output do not match one to one on platform, time and position."
+        )
+    return pairs.select(
+        *PROFILE_KEYS,
+        pl.col("case").replace_strict(CAST_ORDERS).alias("_cast"),
+    )
+
+
+def pressure_orders(
+    profiles: pl.DataFrame,
+    listed: Optional[pl.DataFrame],
+    casts: Optional[pl.DataFrame] = None,
+) -> Tuple[pl.DataFrame, Dict[str, int]]:
+    """
+    How each profile of one dataset was stored, from ctddump's ``checkpres``
+    list of the source profiles whose pressure steps down, and what ctddump
+    0.38 did with its full casts, from ``droppres``'s list.
+
+    The ``checkpres`` list numbers profiles within a source file, before the
+    merge, so a listed profile is matched on its file, platform and
+    ``profile_time`` exactly, and its position within
+    :data:`PRES_ORDER_POSITION_TOLERANCE`. Several listed profiles can match
+    one profile of the output: ctddump merges the source profiles of one
+    file, platform, time and position. A profile is ``merged`` when it
+    matches more than one, or has more levels than the one it matches (the
+    rest came from a source profile the list does not hold). A listed
+    profile that matches nothing was dropped by a later ctddump step
+    (outside the region, ``dropqc``, ``dropna``, ``filter`` or ``dedup``).
+
+    A cast of the ``droppres`` list is one profile of the merged data, so it
+    is matched on its platform, ``profile_timestamp`` (to the second) and
+    position, one to one. Its case decides the order (:data:`CAST_ORDERS`),
+    whatever the ``checkpres`` list says: a cast in one record is listed
+    there as ``non_monotonic``, and a split cast as the upcast record that
+    made it ``merged``. A cast that matches nothing was dropped by
+    ``dropna`` or ``dedup``.
+
+    :param profiles: One dataset's profiles, from :func:`profile_summary`,
+                     with ``n_obs``, and the columns each list is matched on.
+    :param listed: The ``checkpres`` list, from
+                   :func:`~nrtqc_diff.reports.pressure_order_profiles`, or
+                   None.
+    :param casts: The ``droppres`` list, from
+                  :func:`~nrtqc_diff.reports.upcast_cast_profiles`, or None.
+    :return: The profile keys with ``pres_order`` (one of
+             :data:`PRES_ORDERS`, or null for every profile when there is
+             neither list), and the counts: listed profiles matched, per kind
+             (``reversed``, ``non_monotonic``), and profiles of the output
+             filed ``merged`` and under each order of :data:`CAST_ORDERS`.
+    :raises ValueError: If the ``checkpres`` list has a kind not in
+                        :data:`LISTED_KINDS`, the output lacks the columns
+                        to match on, a listed profile matches more than one
+                        profile of the output, or the casts and profiles do
+                        not match one to one.
+    """
+    keys = profiles.select(PROFILE_KEYS)
+    if listed is None and casts is None:
+        return keys.with_columns(pl.lit(None, pl.Utf8).alias("pres_order")), {}
+    orders = keys
+    counts: Dict[str, int] = {k: 0 for k in LISTED_KINDS}
+    if listed is not None:
+        per_profile, counts = _listed_orders(profiles, listed)
+        orders = orders.join(per_profile, on=PROFILE_KEYS, how="left")
+    else:
+        orders = orders.with_columns(pl.lit(None, pl.Utf8).alias("_listed"))
+    if casts is not None:
+        orders = orders.join(_cast_orders(profiles, casts), on=PROFILE_KEYS, how="left")
+    else:
+        orders = orders.with_columns(pl.lit(None, pl.Utf8).alias("_cast"))
+    orders = orders.select(
+        *PROFILE_KEYS,
+        pl.coalesce("_cast", "_listed", pl.lit(PRES_ORDERS[0])).alias("pres_order"),
+    )
+    for order in ["merged", *CAST_ORDERS.values()]:
+        counts[order] = int((orders["pres_order"] == order).sum())
     return orders, counts
 
 
-def _match_columns(scan: pl.LazyFrame, listed: pl.DataFrame) -> pl.DataFrame:
+def _match_columns(scan: pl.LazyFrame, platforms: List[str]) -> pl.DataFrame:
     """
-    What :func:`pressure_orders` matches on, for the profiles of the
-    platforms ``listed`` names only: a pass of its own, so that the profile
-    summary does not carry the file name of every profile.
+    What :func:`pressure_orders` matches on, for the profiles of
+    ``platforms`` only: a pass of its own, so that the profile summary does
+    not carry the file name of every profile. ``profile_timestamp`` comes as
+    text to the second, as ctddump's reports write it.
     """
     names = scan.collect_schema().names()
     needed = ["filename", "profile_time", "longitude", "latitude"]
@@ -622,19 +737,35 @@ def _match_columns(scan: pl.LazyFrame, listed: pl.DataFrame) -> pl.DataFrame:
     if missing:
         raise ValueError(
             f"The NRT QC output lacks {missing}, which matching ctddump's "
-            "checkpres list needs."
+            "pressure order lists needs."
         )
-    platforms = listed["platform_code"].unique().to_list()
+    extra = []
+    if "profile_timestamp" in names:
+        extra.append(
+            pl.col("profile_timestamp")
+            .first()
+            .dt.strftime("%Y-%m-%d %H:%M:%S")
+            .alias("profile_timestamp")
+        )
     return (
         scan.filter(pl.col("platform_code").is_in(platforms))
         .group_by(PROFILE_KEYS)
-        .agg(*[pl.col(c).first() for c in needed], pl.len().alias("n_obs"))
+        .agg(*[pl.col(c).first() for c in needed], *extra, pl.len().alias("n_obs"))
         .collect(engine="streaming")
         .with_columns(
             pl.col("platform_code").cast(pl.Utf8),
             pl.col("n_obs").cast(pl.Int64),
         )
     )
+
+
+#: The counts :func:`with_pressure_orders` adds to ``conversion_pressure_order``:
+#: the listed profiles matched per kind, then the output's profiles per order.
+PRES_ORDER_COUNTS: List[str] = [
+    *[f"n_{k}_matched" for k in LISTED_KINDS],
+    "n_merged",
+    *[f"n_{o}" for o in CAST_ORDERS.values()],
+]
 
 
 def with_pressure_orders(
@@ -648,41 +779,103 @@ def with_pressure_orders(
     :param config: The build configuration.
     :param spec: The analyses section, for the ctddump reports.
     :return: The profiles, and one row per dataset with a list:
-             ``dataset_id``, the listed profiles matched in the output
+             ``dataset_id`` and the counts of :data:`PRES_ORDER_COUNTS`:
+             the listed profiles matched in the output
              (``n_reversed_matched``, ``n_non_monotonic_matched``), and the
-             output's profiles filed ``merged`` (``n_merged``).
+             output's profiles filed ``merged`` (``n_merged``) and under
+             each cast order (``n_upcast_trimmed`` and so on; null without a
+             ``droppres`` list).
     """
     orders, counts = [], []
     for dataset in config.datasets:
-        listed = (
-            pressure_order_profiles(dataset, spec.ctddump_reports)
-            if spec.ctddump_reports
-            else None
-        )
+        reports = spec.ctddump_reports
+        listed = pressure_order_profiles(dataset, reports) if reports else None
+        casts = upcast_cast_profiles(dataset, reports) if reports else None
         mine = profiles.filter(pl.col("dataset_id") == dataset.id).select(PROFILE_KEYS)
-        if listed is not None:
+        if listed is not None or casts is not None:
+            platforms = sorted(
+                set(listed["platform_code"].to_list() if listed is not None else [])
+                | set(casts["platform_code"].to_list() if casts is not None else [])
+            )
             mine = mine.join(
-                _match_columns(_scan(dataset, spec), listed),
+                _match_columns(_scan(dataset, spec), platforms),
                 on=PROFILE_KEYS,
                 how="left",
             )
-        order, matched = pressure_orders(mine, listed)
+        order, matched = pressure_orders(mine, listed, casts)
         orders.append(order.with_columns(pl.lit(dataset.id).alias("dataset_id")))
-        if listed is not None:
-            counts.append(
+        if listed is not None or casts is not None:
+            row: Dict[str, Any] = {"dataset_id": dataset.id}
+            row.update({f"n_{k}_matched": matched[k] for k in LISTED_KINDS})
+            row["n_merged"] = matched["merged"]
+            row.update(
                 {
-                    "dataset_id": dataset.id,
-                    **{f"n_{k}_matched": matched[k] for k in LISTED_KINDS},
-                    "n_merged": matched["merged"],
+                    f"n_{o}": matched[o] if casts is not None else None
+                    for o in CAST_ORDERS.values()
                 }
             )
+            counts.append(row)
     joined = profiles.join(
         pl.concat(orders), on=["dataset_id", *PROFILE_KEYS], how="left"
     )
     schema = {"dataset_id": pl.Utf8}
-    schema.update({f"n_{k}_matched": pl.Int64 for k in LISTED_KINDS})
-    schema["n_merged"] = pl.Int64
+    schema.update({c: pl.Int64 for c in PRES_ORDER_COUNTS})
     return joined, pl.DataFrame(counts, schema=schema)
+
+
+def pres_order_table(profiles: pl.DataFrame) -> pl.DataFrame:
+    """
+    The profiles nrtqclib tested per order of :data:`PRES_ORDERS`, every
+    product and data mode included, with their observations.
+
+    :param profiles: The profiles with ``pres_order``, datasets stacked.
+    :return: One row per dataset and order present, in the order of
+             :data:`PRES_ORDERS`; empty where no dataset has an order.
+    """
+    known = profiles.filter(pl.col("pres_order").is_not_null())
+    if not known.height:
+        return pl.DataFrame()
+    return (
+        known.group_by(*_dataset_columns(), "pres_order")
+        .agg(
+            pl.len().cast(pl.Int64).alias("n_profiles"),
+            pl.col("n_obs").sum().cast(pl.Int64).alias("n_obs"),
+            pl.col("platform_code").n_unique().cast(pl.Int64).alias("n_platforms"),
+        )
+        .with_columns(_pres_order_index().alias("_order"))
+        .sort("dataset_id", "_order")
+        .drop("_order")
+    )
+
+
+def upcast_tested(upcasts: pl.DataFrame, profiles: pl.DataFrame) -> pl.DataFrame:
+    """
+    ``upcast_casts`` with how many of the cleaned casts nrtqclib tested:
+    ``n_tested`` profiles filed under the case's order, and their
+    observations, ``n_obs_tested``. The rest were dropped by ``dropna`` or
+    ``dedup``.
+
+    :param upcasts: The ``upcast_casts`` table of
+                    :func:`~nrtqc_diff.reports.upcast_table`.
+    :param profiles: The profiles with ``pres_order``, datasets stacked.
+    :return: ``upcasts`` with the two columns.
+    """
+    tested = (
+        profiles.filter(pl.col("pres_order").is_in(list(CAST_ORDERS.values())))
+        .group_by("dataset_id", "pres_order")
+        .agg(
+            pl.len().cast(pl.Int64).alias("n_tested"),
+            pl.col("n_obs").sum().cast(pl.Int64).alias("n_obs_tested"),
+        )
+    )
+    return (
+        upcasts.with_columns(
+            pl.col("case").replace_strict(CAST_ORDERS).alias("pres_order")
+        )
+        .join(tested, on=["dataset_id", "pres_order"], how="left")
+        .with_columns(pl.col("n_tested", "n_obs_tested").fill_null(0))
+        .drop("pres_order")
+    )
 
 
 def by_variable(profiles: pl.DataFrame, config: BuildConfig) -> pl.DataFrame:
@@ -4244,6 +4437,12 @@ def _write(
                 "labels": PRES_ORDER_LABELS,
                 "position_tolerance_deg": PRES_ORDER_POSITION_TOLERANCE,
                 "repeat_kinds": REPEAT_KINDS,
+                "cast_orders": CAST_ORDERS,
+                "upcast_settings": (
+                    upcast_settings(config, spec.ctddump_reports)
+                    if spec.ctddump_reports
+                    else {}
+                ),
             },
             "duplicates": duplicate_rules(),
             "set_aside": SET_ASIDE_ITEMS,

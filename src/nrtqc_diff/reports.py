@@ -16,28 +16,100 @@ product), is scanned line by line for the two things the analyses need.
 import os
 import re
 from collections import Counter
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import polars as pl
 
 from nrtqc_diff.config import BuildConfig, DatasetSpec
 
-#: The ctddump pipeline steps whose per-platform reports are read, in order:
-#: the report directory under ``report/``, the key written to the tables, and
-#: what the step did, in words. ``markdup`` is left out: it only marks
-#: duplicates, so its counts are those of ``filter`` plus a column, which
-#: :func:`duplicate_table` reads.
+_CONVERT_STEP = {"dir": "convert", "key": "convert", "label": "Converted"}
+_DROPQC_STEP = {
+    "dir": "clean/dropqc",
+    "key": "dropqc",
+    "label": "Bad time or position QC dropped",
+}
+_FILTER_STEP = {
+    "dir": "clean/filter",
+    "key": "filter",
+    "label": "Outside the region dropped",
+}
+_DROPPRES_STEP = {
+    "dir": "clean/droppres",
+    "key": "droppres",
+    "label": "Upcasts dropped",
+}
+_DROPNA_STEP = {
+    "dir": "clean/dropna",
+    "key": "dropna",
+    "label": "All-missing profiles dropped",
+}
+_DEDUP_STEP = {"dir": "dedup/dedup", "key": "dedup", "label": "Duplicates removed"}
+
+#: The ctddump pipeline steps whose per-platform reports are read, in the
+#: order ctddump 0.38 runs them: the report directory under ``report/``, the
+#: key written to the tables, and what the step did, in words. ``droppres``
+#: drops the upcast levels of full casts, never a whole profile. ``markdup``
+#: is left out: it only marks duplicates, so its counts are those of the step
+#: before plus a column, which :func:`duplicate_table` reads.
 CTDDUMP_STEPS: List[Dict[str, str]] = [
-    {"dir": "convert", "key": "convert", "label": "Converted"},
-    {
-        "dir": "clean/dropqc",
-        "key": "dropqc",
-        "label": "Bad time or position QC dropped",
-    },
-    {"dir": "clean/dropna", "key": "dropna", "label": "All-missing profiles dropped"},
-    {"dir": "clean/filter", "key": "filter", "label": "Outside the region dropped"},
-    {"dir": "dedup/dedup", "key": "dedup", "label": "Duplicates removed"},
+    _CONVERT_STEP,
+    _DROPQC_STEP,
+    _FILTER_STEP,
+    _DROPPRES_STEP,
+    _DROPNA_STEP,
+    _DEDUP_STEP,
 ]
+
+#: The steps of ctddump before 0.38, which had no ``droppres`` and ran
+#: ``dropna`` before ``filter``.
+CTDDUMP_STEPS_BEFORE_0_38: List[Dict[str, str]] = [
+    _CONVERT_STEP,
+    _DROPQC_STEP,
+    _DROPNA_STEP,
+    _FILTER_STEP,
+    _DEDUP_STEP,
+]
+
+#: The cases ctddump's ``markpres`` and ``droppres`` file a full cast under,
+#: in their order: a cast in one record (its upcast trimmed), a cast split
+#: over records (its upcast records dropped), upcast records only (kept and
+#: sorted), and a cast kept whole because its upcast holds the only
+#: temperature or salinity (both passes kept and sorted together).
+CAST_CASES: List[str] = ["one_record", "split_records", "up_only", "kept_whole"]
+
+#: The counts of an upcast summary (``markpres`` over whole files, or
+#: ``droppres`` in the cleaned data), as written there.
+UPCAST_COUNT_COLUMNS: List[str] = [
+    "n_one_record",
+    "n_split_records",
+    "n_up_only",
+    "n_kept_whole",
+    "n_records_dropped",
+    "n_levels_dropped",
+    "n_platforms",
+    "n_files",
+]
+
+#: The settings of ``markpres``'s upcast check, as its summary writes them.
+UPCAST_SETTING_COLUMNS: List[str] = [
+    "min_upcast_levels",
+    "min_upcast_rise",
+    "min_upcast_dbar",
+]
+
+
+def ctddump_steps(reports: str) -> List[Dict[str, str]]:
+    """
+    The ctddump steps of the run whose reports are in ``reports``: those of
+    0.38 when a ``clean/droppres`` directory is there, else those before.
+
+    :param reports: The ctddump ``report`` directory.
+    :return: :data:`CTDDUMP_STEPS` or :data:`CTDDUMP_STEPS_BEFORE_0_38`.
+    """
+    if os.path.isdir(os.path.join(reports, "clean", "droppres")):
+        return CTDDUMP_STEPS
+    return CTDDUMP_STEPS_BEFORE_0_38
+
 
 #: The data mode values ctddump counts per variable, as the column suffix and
 #: the value written to the tables.
@@ -107,7 +179,7 @@ def step_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     """
     frames = []
     for spec in _sourced(config):
-        for order, step in enumerate(CTDDUMP_STEPS):
+        for order, step in enumerate(ctddump_steps(reports)):
             path = os.path.join(reports, step["dir"], f"{spec.source}.parquet.tsv")
             if not os.path.isfile(path):
                 continue
@@ -142,7 +214,8 @@ def data_mode_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     """
     frames = []
     for spec in _sourced(config):
-        for step in (CTDDUMP_STEPS[0], CTDDUMP_STEPS[-1]):
+        steps = ctddump_steps(reports)
+        for step in (steps[0], steps[-1]):
             path = os.path.join(reports, step["dir"], f"{spec.source}.parquet.tsv")
             if not os.path.isfile(path):
                 continue
@@ -551,6 +624,251 @@ def pressure_order_profiles(spec: DatasetSpec, reports: str) -> Optional[pl.Data
         pl.col("kind"),
         _number("n_obs").cast(pl.Int64).alias("n_obs"),
     )
+
+
+def upcast_cast_profiles(spec: DatasetSpec, reports: str) -> Optional[pl.DataFrame]:
+    """
+    The full casts ctddump's ``droppres`` handled in the cleaned data.
+
+    ``clean/droppres/<stem>.profiles.tsv`` lists one row per cast inside the
+    region and after ``dropqc``, before ``dropna`` and ``dedup``: its source
+    file, platform, time and position, which also find it after the merge,
+    and its ``case`` (one of :data:`CAST_CASES`). A cast is one profile of
+    the merged data, whatever records it came from.
+
+    :param spec: The dataset.
+    :param reports: The ctddump ``report`` directory.
+    :return: ``filename``, ``platform_code``, ``profile_timestamp`` (text, to
+             the second), ``longitude``, ``latitude``, ``case``, ``n_kept``
+             and ``n_dropped`` (levels), ``pres_deepest``, ``rise_dbar`` and
+             ``rise_share``, one row per cast; None when the dataset has no
+             list, as before ctddump 0.38.
+    :raises ValueError: If the list has a case not in :data:`CAST_CASES`.
+    """
+    if not spec.source:
+        return None
+    path = os.path.join(reports, "clean", "droppres", f"{spec.source}.profiles.tsv")
+    if not os.path.isfile(path):
+        return None
+    table = _read_tsv(path)
+    unknown = sorted(set(table["case"].drop_nulls().to_list()) - set(CAST_CASES))
+    if unknown:
+        raise ValueError(
+            f"The droppres list of {spec.id} has cases {unknown}; expected one "
+            f"of {CAST_CASES}."
+        )
+    return table.select(
+        pl.col("filename"),
+        pl.col("platform_code"),
+        pl.col("profile_timestamp"),
+        _number("longitude").alias("longitude"),
+        _number("latitude").alias("latitude"),
+        pl.col("case"),
+        _number("n_kept").cast(pl.Int64).alias("n_kept"),
+        _number("n_dropped").cast(pl.Int64).alias("n_dropped"),
+        _number("pres_deepest").alias("pres_deepest"),
+        _number("rise_dbar").alias("rise_dbar"),
+        _number("rise_share").alias("rise_share"),
+    )
+
+
+def _cast_counts(path: str, prefix: str) -> pl.DataFrame:
+    """
+    The casts of one upcast ``profiles.tsv`` per case: how many, on how many
+    platforms, and the levels kept and dropped, every case of
+    :data:`CAST_CASES` present, under column names led by ``prefix``.
+    """
+    cases = pl.DataFrame({"case": CAST_CASES})
+    counts = (
+        _read_tsv(path)
+        .group_by("case")
+        .agg(
+            pl.len().cast(pl.Int64).alias(f"{prefix}casts"),
+            pl.col("platform_code")
+            .n_unique()
+            .cast(pl.Int64)
+            .alias(f"{prefix}platforms"),
+            _number("n_kept").sum().cast(pl.Int64).alias(f"{prefix}levels_kept"),
+            _number("n_dropped").sum().cast(pl.Int64).alias(f"{prefix}levels_dropped"),
+        )
+    )
+    return cases.join(counts, on="case", how="left").fill_null(0)
+
+
+def upcast_table(config: BuildConfig, reports: str) -> pl.DataFrame:
+    """
+    The full casts ctddump found and what it did with them, per case.
+
+    Two counts of each case: over whole files, before any filter, from
+    ``markpres`` (``convert/upcast/<stem>.profiles.tsv``, the ``*_files``
+    columns), and in the cleaned data, inside the region and after
+    ``dropqc``, from ``droppres`` (``clean/droppres/<stem>.profiles.tsv``).
+    The analyses add how many of the cleaned casts nrtqclib tested, after
+    ``dropna`` and ``dedup``.
+
+    :param config: The build configuration.
+    :param reports: The ctddump ``report`` directory.
+    :return: One row per dataset and case of :data:`CAST_CASES`, for the
+             datasets with a ``droppres`` list.
+    """
+    frames = []
+    for spec in _sourced(config):
+        cleaned = os.path.join(
+            reports, "clean", "droppres", f"{spec.source}.profiles.tsv"
+        )
+        if not os.path.isfile(cleaned):
+            continue
+        table = _cast_counts(cleaned, "n_")
+        whole = os.path.join(
+            reports, "convert", "upcast", f"{spec.source}.profiles.tsv"
+        )
+        if os.path.isfile(whole):
+            files = _cast_counts(whole, "n_files_").select(
+                "case", "n_files_casts", "n_files_levels_dropped"
+            )
+            table = table.join(files, on="case", how="left")
+        frames.append(
+            table.with_columns(
+                pl.col("case")
+                .replace_strict(CAST_CASES, list(range(len(CAST_CASES))))
+                .alias("case_order")
+            )
+            .sort("case_order")
+            .drop("case_order")
+            .select(_label_columns(spec) + [pl.all()])
+        )
+    return _concat(frames)
+
+
+def upcast_settings_table(config: BuildConfig, reports: str) -> pl.DataFrame:
+    """
+    The upcast counts over whole files at other settings of the check.
+
+    ctddump's ``convert_data.sh sweep`` recounts the casts at the defaults
+    and with one setting changed at a time, into
+    ``convert/upcast/sweep/<setting>/<stem>.summary.tsv``. The defaults are
+    the settings of ``convert/upcast/<stem>.summary.tsv``, the run's own.
+
+    :param config: The build configuration.
+    :param reports: The ctddump ``report`` directory.
+    :return: One row per dataset and setting: ``setting`` (the directory
+             name), ``changed`` (``default``, or the setting that differs
+             from the default: ``levels``, ``rise`` or ``dbar``), the three
+             settings and the counts of :data:`UPCAST_COUNT_COLUMNS`.
+    """
+    sweep = os.path.join(reports, "convert", "upcast", "sweep")
+    names = {
+        "min_upcast_levels": "levels",
+        "min_upcast_rise": "rise",
+        "min_upcast_dbar": "dbar",
+    }
+    frames = []
+    for spec in _sourced(config):
+        default_path = os.path.join(
+            reports, "convert", "upcast", f"{spec.source}.summary.tsv"
+        )
+        if not (os.path.isfile(default_path) and os.path.isdir(sweep)):
+            continue
+        default = _read_tsv(default_path).row(0, named=True)
+        defaults = {c: float(default[c]) for c in UPCAST_SETTING_COLUMNS}
+        rows = []
+        for setting in sorted(os.listdir(sweep)):
+            path = os.path.join(sweep, setting, f"{spec.source}.summary.tsv")
+            if not os.path.isfile(path):
+                continue
+            row = _read_tsv(path).row(0, named=True)
+            changed = [
+                names[c]
+                for c in UPCAST_SETTING_COLUMNS
+                if abs(float(row[c]) - defaults[c]) > 1e-9
+            ]
+            rows.append(
+                {
+                    "setting": setting,
+                    "changed": "+".join(changed) if changed else "default",
+                    **{c: float(row[c]) for c in UPCAST_SETTING_COLUMNS},
+                    **{
+                        c: int(float(row[c])) if row.get(c) not in (None, "") else None
+                        for c in UPCAST_COUNT_COLUMNS
+                    },
+                }
+            )
+        if not rows:
+            continue
+        schema = {"setting": pl.Utf8, "changed": pl.Utf8}
+        schema.update({c: pl.Float64 for c in UPCAST_SETTING_COLUMNS})
+        schema.update({c: pl.Int64 for c in UPCAST_COUNT_COLUMNS})
+        table = pl.DataFrame(rows, schema=schema)
+        frames.append(
+            table.with_columns((pl.col("changed") != "default").alias("_d"))
+            .sort("_d", *UPCAST_SETTING_COLUMNS)
+            .drop("_d")
+            .select(_label_columns(spec) + [pl.all()])
+        )
+    return _concat(frames)
+
+
+def upcast_platform_table(config: BuildConfig, reports: str) -> pl.DataFrame:
+    """
+    The full casts in the cleaned data per platform, from ``droppres``'s
+    ``clean/droppres/<stem>.platforms.tsv``.
+
+    :param config: The build configuration.
+    :param reports: The ctddump ``report`` directory.
+    :return: One row per dataset and platform with a cast: the counts of
+             :data:`UPCAST_COUNT_COLUMNS` but ``n_platforms``, and the dates
+             of its first and last cast.
+    """
+    counts = [c for c in UPCAST_COUNT_COLUMNS if c != "n_platforms"]
+    frames = []
+    for spec in _sourced(config):
+        path = os.path.join(
+            reports, "clean", "droppres", f"{spec.source}.platforms.tsv"
+        )
+        if not os.path.isfile(path):
+            continue
+        table = _read_tsv(path)
+        if not table.height:
+            continue
+        frames.append(
+            table.select(
+                "platform_code",
+                *[
+                    _number(c).cast(pl.Int64).alias(c)
+                    if c in table.columns
+                    else pl.lit(None, pl.Int64).alias(c)
+                    for c in counts
+                ],
+                "first_date",
+                "last_date",
+            )
+            .sort("n_levels_dropped", "platform_code", descending=[True, False])
+            .select(_label_columns(spec) + [pl.all()])
+        )
+    return _concat(frames)
+
+
+def upcast_settings(config: BuildConfig, reports: str) -> Dict[str, Dict[str, Any]]:
+    """
+    The settings ``markpres``'s upcast check ran with, per dataset, from
+    ``convert/upcast/<stem>.summary.tsv``, for ``meta.json``.
+
+    :param config: The build configuration.
+    :param reports: The ctddump ``report`` directory.
+    :return: ``{dataset id: {upcast, min_upcast_levels, min_upcast_rise,
+             min_upcast_dbar}}``, for the datasets with a summary.
+    """
+    settings: Dict[str, Dict[str, Any]] = {}
+    for spec in _sourced(config):
+        path = os.path.join(reports, "convert", "upcast", f"{spec.source}.summary.tsv")
+        if not os.path.isfile(path):
+            continue
+        row = _read_tsv(path).row(0, named=True)
+        settings[spec.id] = {
+            "upcast": row.get("upcast"),
+            **{c: float(row[c]) for c in UPCAST_SETTING_COLUMNS},
+        }
+    return settings
 
 
 def dropped_platform_table(config: BuildConfig, reports: str) -> pl.DataFrame:
@@ -1383,6 +1701,9 @@ def report_tables(config: BuildConfig) -> Dict[str, pl.DataFrame]:
         tables["conversion_pressure_order"] = pressure_order_table(
             config, spec.ctddump_reports
         )
+        tables["upcast_casts"] = upcast_table(config, spec.ctddump_reports)
+        tables["upcast_settings"] = upcast_settings_table(config, spec.ctddump_reports)
+        tables["upcast_platforms"] = upcast_platform_table(config, spec.ctddump_reports)
     if spec is not None and spec.ctddump_headers:
         tables["conversion_file_data_mode"] = header_data_mode_table(
             config, spec.ctddump_headers
