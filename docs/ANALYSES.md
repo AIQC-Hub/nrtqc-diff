@@ -227,6 +227,12 @@ name or columns.
 | `upcast_casts` | dataset, full cast case (`one_record`, `split_records`, `split_by_mark`, `up_only`, `kept_whole`) | ctddump's full casts (see [Full casts](#full-casts)): in the cleaned data, from `droppres` (`clean/droppres/<stem>.profiles.tsv`, 0.38 to 0.40) or `markpass` (`clean/markpass/<stem>.casts.profiles.tsv`, 0.41; the upcast levels kept apart rather than dropped, still counted as `n_levels_dropped`); `n_casts`, `n_platforms`, `n_levels_kept`, `n_levels_dropped`), over whole files from `markpres` (`convert/upcast/<stem>.profiles.tsv`; `n_files_casts`, `n_files_levels_dropped`), and those nrtqclib tested after `dropna` and `dedup` (`n_tested`, `n_obs_tested`). For split casts only (empty for the other cases), those whose downcast kept was itself stored out of order (see [The downcast kept](#the-downcast-kept)): in the cleaned data (`n_kept_unsorted`, with `kept_decrease_median`, the median of their largest steps back in dbar), over whole files (`n_files_kept_unsorted`) and tested (`n_tested_kept_unsorted`, `n_obs_tested_kept_unsorted`) |
 | `upcast_settings` | dataset, setting of the upcast check | the counts of `markpres`'s summary over whole files at the defaults and with one setting changed at a time (`convert/upcast/sweep/<setting>/<stem>.summary.tsv`): `setting`, `changed` (`default`, `levels`, `rise` or `dbar`), the three settings and the counts of casts, records and levels |
 | `upcast_platforms` | dataset, platform with a full cast | `droppres`'s or `markpass`'s counts per platform in the cleaned data (`clean/droppres/<stem>.platforms.tsv`, or `clean/markpass/<stem>.casts.platforms.tsv`), with its first and last cast, and its split casts whose downcast kept was stored out of order (`n_kept_unsorted`; empty without split casts) |
+| `passes_profiles` | dataset, `cast_pass`, `mixed_by` | ctddump 0.41's pass marks on the profiles nrtqclib tested (see [Merged passes and upcasts](#merged-passes-and-upcasts)): `n_profiles`, `n_obs`, `n_platforms`. Every group, CORA and land included |
+| `passes_platforms` | dataset, platform with an upcast or a mixed profile | `n_profiles` (all of the platform's), `n_up`, `n_mixed`, and the mixed ones per test (`n_stored`, `n_repeat`, `n_zigzag`), with the first and last date of the marked ones |
+| `passes_status` | dataset, `data_mode` (declared: `nrt`, `delayed`, `unknown`), `cast_pass`, `paired`, variable | Levels at sea with a value (`n_obs`) and per agreement category (`n_{status}`). `paired`: the profile is one of a climb and its own dive. Land profiles are left out |
+| `passes_items` | the same, and nrtqclib item | Levels with a value the item fails (`n_flagged`, flag above 1) and those of them the input does not flag bad (`n_flagged_only`); a profile-wide item (`pressure_increasing`) is counted under each variable |
+| `passes_settings` | dataset | `markpass`'s settings and counts in the cleaned data (`clean/markpass/<stem>.summary.tsv`): `upcast`, `repeat_*`, `zigzag_*`, `n_profiles`, `n_down`, `n_up`, `n_mixed`, `n_stored`, `n_repeat`, `n_zigzag`, `n_platforms` |
+| `passes_measures` | dataset, `cast_pass`, `found`, variable, `measure`, `bin_lo` | What `markpass`'s tests measured on every `up` and `mixed` profile it lists (`clean/markpass/<stem>.profiles.tsv`, before `dropna` and `dedup`), binned (`rules.passes.measure_bins`): `zigzag_run` (the longest run, levels) and `zigzag_smoothness` (of runs of four or more) per variable, `repeat_share` (repeated levels over levels with a temperature). `found`: the test is in the profile's `mixed_by`. `n_profiles` |
 | `direction_marks` | dataset, platform, `direction` (`A`, `D`, `U`, `none`), `stored` (`down`, `up`, `flat`, `no_pres`), `class` (`full`, `down`, `up`, `neither`, `no_pres`) | ctddump 0.39's records by their `DIRECTION` mark (`convert/upcast/<stem>.direction.tsv`): `n_records` (see [Direction marks](#direction-marks)). Whole files, before the region and QC filters |
 | `conversion_records` | dataset | why `checkpres` counts more profiles than `convert` (see [Records and profiles](#records-and-profiles)): source files and their records from the header (`n_files`, `n_records`), records checked and without pressure from `checkpres` (`n_checked`, `n_no_pres`), profiles after the merge (`n_converted`), the records the merge joined to another (`n_merged_records`, checked less converted) and records neither checked nor without pressure (`n_unchecked`) |
 | `conversion_dates` | dataset | the dates each product covers either side of `convert`, which records none (see [Product dates](#product-dates)): the source files and those dated from the header (`n_files`, `n_files_dated`), how they are dated (`date_source`: `time_coverage_start`, `file_name` or both), the first date declared and, when every file is a daily file dated by its name, the last (`declared_first`, `declared_last`), and the first and last profile inside the region before `dedup` (`region_first`, `region_last`), as ISO dates |
@@ -443,6 +449,34 @@ step back. Such a cast is filed `upcast_dropped_unsorted`, the others
 `upcast_dropped`. A cast in one record (`upcast_trimmed`) cannot be told
 this way: its downcast and its upcast are one record, which the list always
 holds.
+
+### Merged passes and upcasts
+
+ctddump 0.41 keeps every profile it used to trim or drop for its passes and
+marks each one in `cast_pass` (`down`, `up`, `mixed`), carried through
+seastamp and nrtqclib like `direction`, with `mixed_by` naming the tests
+that found a `mixed` one: `stored` (the stored order goes down and up, by
+the full-cast size rule), `repeat` (at least 10% of the levels with a
+temperature, and at least 5, repeat the pressure above with a temperature
+0.01 °C or more apart; not run on `up` profiles), and `zigzag` (temperature
+or salinity alternates about the line between neighbouring levels by at
+least 0.02 for 10 or more levels, each alternating series smooth within
+0.5 of the offset). The `zigzag` settings come from a merge test run in
+this repository's session on the 0.40 data: on 4,000 single profiles stored
+in order it marked at most 0.3%, none of the denser smooth profiles made by
+merging a profile with itself, 98% of self-merges whose passes differ by
+0.05 and 93 to 95% of two nearby casts sorted together. Rerun on the 0.41
+outputs, the reference implementation of `repeat` and `zigzag` agrees with
+`mixed_by` on every profile, except the glider climbs `repeat` is not run on.
+
+The analyses file `mixed`, then `up`, after `land` ([The groups](#the-groups)).
+The page's tables count them (`passes_profiles`, `passes_platforms`), read
+`markpass`'s settings and measures (`passes_settings`, `passes_measures`),
+and count the flags by pass mark in one streaming pass per dataset that
+groups the levels by declared data mode, pass and pairing, never by
+profile (`passes_status`, `passes_items`). A climb is paired with its own
+dive when exactly one `down` profile shares its dataset, platform,
+`profile_timestamp` and position, and that downcast has no other climb.
 
 ### Direction marks
 

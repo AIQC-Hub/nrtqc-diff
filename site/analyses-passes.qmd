@@ -1,0 +1,319 @@
+---
+title: "Merged passes and upcasts"
+format:
+  html:
+    page-layout: full
+execute:
+  echo: false
+---
+
+A CTD profile is one pass through the water column, normally the way down.
+Some records hold more than one pass: a downcast and an upcast of the same
+cast, two downcasts in a row, or passes the producer merged and sorted by
+pressure before the file was written. Sorted together, the passes alternate
+level by level, and every nrtqclib test that compares a level with its
+neighbours (spike, gradient, density inversion) then reads the joins between
+the passes rather than the water. A sorted upcast is a valid profile, but
+one sampled more densely than its pressures are stored repeats pressures,
+which nrtqclib's pressure check fails.
+
+Since version 0.41, [ctddump](https://aiqc-hub.github.io/ctddump/) keeps
+every such profile and marks it, instead of dropping or trimming it. An
+upcast it can separate cleanly becomes a profile of its own, marked `up`. A
+profile whose passes cannot be told apart is kept whole, marked `mixed`, and
+not repaired: sorting it by pressure does not give a valid profile. The site
+files the two as the groups "Merged passes" and "Upcast", after "On land"
+and before the data mode groups, so the comparisons of the other groups hold
+downcasts only, and these profiles stay in sight rather than being dropped.
+[Pressure order and upcasts](analyses-upcasts.qmd) says how the full casts
+were found in the source files.
+
+```{ojs}
+//| output: false
+app = import(new URL("assets/js/app.js", document.baseURI).href)
+meta = app.loadAnalyses()
+name = (id) => app.datasetName(meta, id)
+byDataset = (a, b) => app.datasetOrder(meta, a.dataset_id) - app.datasetOrder(meta, b.dataset_id)
+table = app.analysisTable
+rules = meta?.rules?.passes ?? {}
+passLabel = ({ down: "Downcast", up: "Upcast", mixed: "Merged passes" })
+testLabel = ({ stored: "Stored order", repeat: "Repeated pressures", zigzag: "Interleaved passes" })
+combination = (v) => (v ? String(v).split("+").map((t) => testLabel[t] ?? t).join(" + ") : "")
+variableLabel = (v) => meta?.variables?.find((x) => x.name === v)?.label ?? v
+permille = (n, d) => (d > 0 ? `${(1000 * n / d).toFixed(n > 0 && 1000 * n / d < 1 ? 2 : 1)}` : "")
+```
+
+```{ojs}
+meta === null ? app.analysesMissing() : html``
+```
+
+## How ctddump finds merged passes
+
+ctddump's `markpass` runs three tests on each profile, after the QC and
+region filters and before the other cleaning steps. A profile is `mixed`
+when any of them finds two or more passes; `mixed_by` names the ones that
+did.
+
+- **Stored order.** In the order the source file stores it, the pressure
+  turns back by at least half the record's range, or 5 dbar, and each stretch
+  between turns has enough levels to be a pass. Exactly a downcast then an
+  upcast is a full cast, which ctddump separates; two downcasts in a row, an
+  upcast then a downcast, or a yo-yo is `mixed`. Ship heave and a stray
+  surface level are too small to count.
+- **Repeated pressures.** After the sort, at least a tenth of the levels
+  with a temperature, and at least five, repeat the pressure of the level
+  above with a temperature that differs by 0.01 °C or more: two passes
+  recorded on the same pressure levels. It does not run on an upcast kept
+  apart, whose repeats come from dense sampling.
+- **Interleaved passes.** After the sort, temperature or salinity zigzags:
+  each level sits on the opposite side of the line between its two
+  neighbours from the level before, by at least a set offset, for a run of
+  levels, while each of the two alternating series is smooth on its own.
+  This finds passes merged and sorted by the producer on different
+  pressure levels, which the other two cannot see. Its settings were chosen
+  on merges built from real profiles, where the answer is known: they
+  rarely mark a single profile and find nearly every merge whose passes
+  differ by a few times the offset.
+
+```{ojs}
+settings = meta ? app.loadAnalysisTable("passes_settings") : null
+meta && settings ? table(settings.map((r) => ({ ...r, key: r.dataset_id })).sort(byDataset), [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "repeat_min_share", label: "Repeats: share", title: "Fewest repeated levels, as a share of the levels with a temperature" },
+  { key: "repeat_min_levels", label: "Repeats: levels", title: "Fewest repeated levels" },
+  { key: "repeat_min_diff", label: "Repeats: °C", title: "Smallest temperature difference at a repeated pressure" },
+  { key: "zigzag_min_offset", label: "Zigzag: offset", title: "Smallest offset of a level from the line between its neighbours, in °C or PSU" },
+  { key: "zigzag_min_run", label: "Zigzag: levels", title: "Fewest levels in a run" },
+  { key: "zigzag_max_smoothness", label: "Zigzag: smoothness", title: "Largest roughness of each alternating series, against the offset" }
+]) : meta ? app.analysesMissing("The markpass reports (ctddump 0.41 or later)") : html``
+```
+
+## Profiles by product
+
+Every profile nrtqclib tested, by ctddump's mark, and the merged ones by the
+tests that found them. A profile found by several tests counts under each.
+
+```{ojs}
+passes = meta ? app.loadAnalysisTable("passes_profiles") : null
+passRows = passes
+  ? [...new Set(passes.map((r) => r.dataset_id))].map((id) => {
+      const mine = passes.filter((r) => r.dataset_id === id);
+      const sum = (f) => mine.filter(f).reduce((s, r) => s + r.n_profiles, 0);
+      const has = (t) => (r) => r.cast_pass === "mixed" && String(r.mixed_by ?? "").split("+").includes(t);
+      return {
+        key: id, dataset_id: id,
+        total: sum(() => true),
+        down: sum((r) => r.cast_pass === "down"),
+        up: sum((r) => r.cast_pass === "up"),
+        mixed: sum((r) => r.cast_pass === "mixed"),
+        stored: sum(has("stored")), repeat: sum(has("repeat")), zigzag: sum(has("zigzag"))
+      };
+    }).sort(byDataset)
+  : []
+meta && passes ? table(passRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "total", label: "Profiles tested" },
+  { key: "up", label: "Upcast", format: (v, r) => `${app.formatCount(v)} (${app.formatSmallShare(v, r.total)})` },
+  { key: "mixed", label: "Merged passes", format: (v, r) => `${app.formatCount(v)} (${app.formatSmallShare(v, r.total)})` },
+  { key: "stored", label: testLabel.stored, title: "Merged profiles found by the stored order" },
+  { key: "repeat", label: testLabel.repeat, title: "Merged profiles found by repeated pressures" },
+  { key: "zigzag", label: testLabel.zigzag, title: "Merged profiles found by interleaved passes" }
+]) : meta ? app.analysesMissing("ctddump's pass marks (ctddump 0.41 or later)") : html``
+```
+
+The tests find different profiles. Stored order finds the records that go
+down more than once, which ctddump can see before the merge; repeated
+pressures find passes on the same pressure levels; interleaved passes find
+those the producer had already sorted together, on different levels, which
+the other two cannot see.
+
+```{ojs}
+comboRows = passes
+  ? passes.filter((r) => r.cast_pass === "mixed")
+      .map((r) => ({ ...r, key: `${r.dataset_id}|${r.mixed_by}` }))
+      .sort((a, b) => byDataset(a, b) || String(a.mixed_by).localeCompare(String(b.mixed_by)))
+  : []
+meta && passes ? table(comboRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "mixed_by", label: "Found by", align: "left", format: combination },
+  { key: "n_profiles", label: "Profiles" },
+  { key: "n_platforms", label: "Platforms" },
+  { key: "n_obs", label: "Levels" }
+]) : html``
+```
+
+## Platforms
+
+The platforms with an upcast or a merged profile, by how many they have.
+A few platforms hold most of them: a platform whose files store casts one
+way usually stores them all that way.
+
+```{ojs}
+platforms = meta ? app.loadAnalysisTable("passes_platforms") : null
+meta && platforms ? table(
+  platforms.map((r) => ({ ...r, key: `${r.dataset_id}|${r.platform_code}` }))
+    .sort((a, b) => byDataset(a, b) || (b.n_up + b.n_mixed) - (a.n_up + a.n_mixed)),
+  [
+    { key: "dataset_id", label: "Product", align: "left", format: name },
+    { key: "platform_code", label: "Platform", align: "left", format: (v) => v },
+    { key: "n_profiles", label: "Profiles" },
+    { key: "n_up", label: "Upcast" },
+    { key: "n_mixed", label: "Merged passes" },
+    { key: "n_stored", label: testLabel.stored },
+    { key: "n_repeat", label: testLabel.repeat },
+    { key: "n_zigzag", label: testLabel.zigzag },
+    { key: "first_date", label: "First", align: "left", format: (v) => v ?? "" },
+    { key: "last_date", label: "Last", align: "left", format: (v) => v ?? "" }
+  ]
+) : html``
+```
+
+## How nrtqclib flags them
+
+The levels nrtqclib's pressure check and its tests that compare a level with
+its neighbours fail, per thousand levels with a value, by ctddump's mark.
+Every data mode at sea is counted, CORA included.
+
+```{ojs}
+meta ? app.analysisFigure(
+  "passes_tests",
+  "Levels nrtqclib fails per thousand, by test, variable and ctddump's mark, per product. A bar is drawn only over enough levels to read.",
+  "Grouped bars of the failing rate per thousand levels by pass mark, one panel per test and variable."
+) : html``
+```
+
+```{ojs}
+statusTable = meta ? app.loadAnalysisTable("passes_status") : null
+itemTable = meta ? app.loadAnalysisTable("passes_items") : null
+shownItems = ["pressure_increasing", "spike", "gradient", "density_inversion"]
+flagRows = statusTable
+  ? (() => {
+      const groups = new Map();
+      for (const r of statusTable) {
+        const key = `${r.dataset_id}|${r.variable}|${r.cast_pass}`;
+        if (!groups.has(key)) groups.set(key, { key, dataset_id: r.dataset_id, variable: r.variable, cast_pass: r.cast_pass, n: 0, nrtqclib_only: 0, original_only: 0, agree_bad: 0 });
+        const g = groups.get(key);
+        g.n += r.n_obs; g.nrtqclib_only += r.n_nrtqclib_only; g.original_only += r.n_original_only; g.agree_bad += r.n_agree_bad;
+      }
+      for (const r of itemTable ?? []) {
+        const g = groups.get(`${r.dataset_id}|${r.variable}|${r.cast_pass}`);
+        if (g && shownItems.includes(r.item)) g[r.item] = (g[r.item] ?? 0) + r.n_flagged;
+      }
+      const order = ["down", "up", "mixed"];
+      return [...groups.values()].filter((g) => g.n > 0).sort((a, b) =>
+        byDataset(a, b) || a.variable.localeCompare(b.variable) || order.indexOf(a.cast_pass) - order.indexOf(b.cast_pass));
+    })()
+  : []
+meta && statusTable ? table(flagRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "variable", label: "Variable", align: "left", format: variableLabel },
+  { key: "cast_pass", label: "Mark", align: "left", format: (v) => passLabel[v] ?? v },
+  { key: "n", label: "Levels" },
+  { key: "agree_bad", label: "Both flag", title: "Per thousand levels: both the input and nrtqclib flag bad", format: (v, r) => permille(v, r.n) },
+  { key: "original_only", label: "Input only", title: "Per thousand levels: only the input flags bad", format: (v, r) => permille(v, r.n) },
+  { key: "nrtqclib_only", label: "nrtqclib only", title: "Per thousand levels: only nrtqclib flags bad", format: (v, r) => permille(v, r.n) },
+  ...shownItems.map((t) => ({ key: t, label: app.qcCheck(t).label, title: `Per thousand levels: nrtqclib's ${t.replaceAll("_", " ")} check fails`, format: (v, r) => permille(v ?? 0, r.n) }))
+]) : meta ? app.analysesMissing("ctddump's pass marks (ctddump 0.41 or later)") : html``
+```
+
+Two things stand out. The producers flag merged profiles little: fewer of
+their levels than of the downcasts' in the Arctic regional and Baltic
+products, more in the others, but in every product far fewer than nrtqclib
+does, so most of a merged profile reaches the user as good data. nrtqclib
+flags them far more often than downcasts, through the density inversion
+test above all, since the joins between two passes make the water column
+look unstable. The upcasts' extra flags come mostly from the pressure
+check, whose only failure after the sort is a repeated pressure.
+
+## The NRT comparison with and without them
+
+The levels of the profiles the files mark NRT, at sea, that nrtqclib alone
+flags, per thousand: over every profile, as before ctddump 0.41 kept the
+passes apart in the data, and over the downcasts only, as the "NRT only"
+group now compares them. Products filed whole as delayed mode (CORA) are
+left out.
+
+```{ojs}
+nrtRows = statusTable
+  ? (() => {
+      const rows = new Map();
+      for (const r of statusTable.filter((x) => x.data_mode === "nrt")) {
+        const key = `${r.dataset_id}|${r.variable}`;
+        if (!rows.has(key)) rows.set(key, { key, dataset_id: r.dataset_id, variable: r.variable, n_all: 0, only_all: 0, n_down: 0, only_down: 0 });
+        const g = rows.get(key);
+        g.n_all += r.n_obs; g.only_all += r.n_nrtqclib_only;
+        if (r.cast_pass === "down") { g.n_down += r.n_obs; g.only_down += r.n_nrtqclib_only; }
+      }
+      for (const r of (itemTable ?? []).filter((x) => x.data_mode === "nrt" && x.item === "density_inversion")) {
+        const g = rows.get(`${r.dataset_id}|${r.variable}`);
+        if (!g) continue;
+        g.di_all = (g.di_all ?? 0) + r.n_flagged_only;
+        if (r.cast_pass === "down") g.di_down = (g.di_down ?? 0) + r.n_flagged_only;
+      }
+      return [...rows.values()].filter((g) => g.n_all > 0).sort((a, b) => byDataset(a, b) || a.variable.localeCompare(b.variable));
+    })()
+  : []
+meta && statusTable ? table(nrtRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "variable", label: "Variable", align: "left", format: variableLabel },
+  { key: "n_all", label: "Levels, all" },
+  { key: "only_all", label: "nrtqclib only, all", title: "Per thousand levels of every NRT profile at sea", format: (v, r) => permille(v, r.n_all) },
+  { key: "only_down", label: "nrtqclib only, downcasts", title: "Per thousand levels of the NRT downcasts at sea", format: (v, r) => permille(v, r.n_down) },
+  { key: "di_all", label: "Density inversion only, all", title: "Per thousand levels: nrtqclib's density inversion check fails and the input does not flag bad, every NRT profile at sea", format: (v, r) => permille(v ?? 0, r.n_all) },
+  { key: "di_down", label: "Density inversion only, downcasts", title: "The same over the NRT downcasts", format: (v, r) => permille(v ?? 0, r.n_down) }
+]) : html``
+```
+
+Where a product holds many upcasts or merged profiles, keeping them in the
+comparison raised what nrtqclib alone flags, and the density inversions
+above all; elsewhere it barely moves. The rest of nrtqclib's own density
+inversions, on downcasts, are on the Flagged only by nrtqclib page.
+
+## A climb and its dive
+
+An upcast ctddump keeps apart shares its downcast's platform, time and
+position, so each can be compared with its own dive: same water, same
+instrument, minutes apart.
+
+```{ojs}
+meta ? app.analysisFigure(
+  "passes_pairs",
+  "Levels nrtqclib fails per thousand on upcasts kept apart and on their own downcasts, by test and variable, per product.",
+  "Grouped bars of the failing rate per thousand levels on climbs and their dives."
+) : html``
+```
+
+```{ojs}
+pairRows = itemTable
+  ? (() => {
+      // One table row per data mode and item: the levels are those of any
+      // one item, summed over the data modes.
+      const rows = new Map();
+      for (const r of itemTable.filter((x) => x.paired && shownItems.includes(x.item) && (x.cast_pass === "up" || x.cast_pass === "down"))) {
+        const key = `${r.dataset_id}|${r.variable}|${r.cast_pass}`;
+        if (!rows.has(key)) rows.set(key, { key, dataset_id: r.dataset_id, variable: r.variable, cast_pass: r.cast_pass, n: 0 });
+        const g = rows.get(key);
+        if (r.item === shownItems[0]) g.n += r.n_obs;
+        g[r.item] = (g[r.item] ?? 0) + r.n_flagged;
+      }
+      // The products with enough pairs to read, as in the figure.
+      const enough = new Set([...rows.values()].filter((g) => g.n >= 10000).map((g) => g.dataset_id));
+      return [...rows.values()].filter((g) => enough.has(g.dataset_id))
+        .sort((a, b) => byDataset(a, b) || a.variable.localeCompare(b.variable) || (a.cast_pass === "down" ? -1 : 1));
+    })()
+  : []
+meta && itemTable ? table(pairRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "variable", label: "Variable", align: "left", format: variableLabel },
+  { key: "cast_pass", label: "Pass", align: "left", format: (v) => (v === "up" ? "Climb" : "Dive") },
+  { key: "n", label: "Levels" },
+  ...shownItems.map((t) => ({ key: t, label: app.qcCheck(t).label, title: `Per thousand levels: nrtqclib's ${t.replaceAll("_", " ")} check fails`, format: (v, r) => permille(v ?? 0, r.n) }))
+]) : html``
+```
+
+Where the pairs are many, in the Mediterranean gliders, a climb fails the
+density inversion test somewhat more often than its dive, and the pressure
+check many times more often: a climb records more levels than its dive over
+the same range, with its pressures stored no finer, so many of its levels
+repeat a pressure. Products with only a few pairs are left out of the
+figure and the table.

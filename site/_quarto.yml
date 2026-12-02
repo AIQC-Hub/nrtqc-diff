@@ -26,6 +26,8 @@ website:
             text: Data conversion
           - href: analyses-upcasts.qmd
             text: Pressure order and upcasts
+          - href: analyses-passes.qmd
+            text: Merged passes and upcasts
           - href: analyses-products.qmd
             text: NRT, CORA and overlap
           - href: analyses-depth.qmd

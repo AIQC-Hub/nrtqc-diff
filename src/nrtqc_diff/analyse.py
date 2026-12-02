@@ -80,6 +80,15 @@ from nrtqc_diff.flags import (
     status_predicates,
     usable_flag,
 )
+from nrtqc_diff.passes import (
+    dive_climb_pairs,
+    markpass_measures,
+    markpass_settings,
+    pass_flag_tables,
+    pass_platform_table,
+    pass_profile_table,
+    pass_rules,
+)
 from nrtqc_diff.reports import (
     CAST_CASES,
     DUP_TIME_CLASSES,
@@ -377,6 +386,12 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
 
     tables.update(depth_tables(profiles, config, spec))
     tables.update(data_mode_tables(profiles, config, spec))
+    passes = pass_profile_table(profiles)
+    if passes.height:
+        tables["passes_profiles"] = passes
+        tables["passes_platforms"] = pass_platform_table(profiles)
+    pairs = dive_climb_pairs(profiles)
+    pass_flags: Dict[str, List[pl.DataFrame]] = {}
 
     land_flags: List[pl.DataFrame] = []
     input_flags: List[pl.DataFrame] = []
@@ -392,6 +407,18 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
         land = mine.filter(pl.col("land")).select(PROFILE_KEYS)
         if land.height:
             land_flags.append(land_flag_table(scan, land, dataset, config))
+        if passes.height:
+            if verbose:
+                print(f"[nrtqc-diff] {dataset.id}: counting flags by pass mark")
+            flags_by_pass = pass_flag_tables(
+                scan,
+                mine,
+                pairs.filter(pl.col("dataset_id") == dataset.id),
+                dataset,
+                config,
+            )
+            for name, table in flags_by_pass.items():
+                pass_flags.setdefault(name, []).append(table)
 
         nrt = {
             v.name: mine.filter(pl.col(f"{v.name}_group") == NRT).select(
@@ -417,6 +444,8 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
 
     if land_flags:
         tables["depth_land_flags"] = pl.concat(land_flags, how="diagonal_relaxed")
+    for name, frames in pass_flags.items():
+        tables[name] = pl.concat(frames, how="diagonal_relaxed")
     tables["input_flags"] = pl.concat(input_flags, how="diagonal_relaxed")
     if probable_obs:
         tables["dm_probable_obs"] = pl.concat(probable_obs, how="diagonal_relaxed")
@@ -434,6 +463,12 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
         reports["upcast_casts"] = upcast_tested(reports["upcast_casts"], profiles)
     tables.update(reports)
     if spec.ctddump_reports:
+        for name, table in (
+            ("passes_settings", markpass_settings(config, spec.ctddump_reports)),
+            ("passes_measures", markpass_measures(config, spec.ctddump_reports)),
+        ):
+            if table.height:
+                tables[name] = table
         drops = dropped_platform_table(config, spec.ctddump_reports)
         if drops.height:
             tables.update(dropped_tables(drops, config, spec))
@@ -4639,6 +4674,7 @@ def _write(
                     else {}
                 ),
             },
+            "passes": pass_rules(),
             "duplicates": duplicate_rules(),
             "set_aside": SET_ASIDE_ITEMS,
             "density": {

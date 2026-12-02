@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   direction mark is a new case and order, `split_by_mark`, and an upcast
   kept apart a new order, `upcast_apart` (`n_split_by_mark`,
   `n_upcast_apart` in `conversion_pressure_order`).
+- **Merged passes and upcasts**, a new Analyses page: how many profiles
+  ctddump marks per product, test and platform, what its tests measured,
+  how nrtqclib's flags fall on merged passes and upcasts against
+  downcasts, the NRT comparison with and without them, and each climb
+  against its own dive. New tables `passes_profiles`, `passes_platforms`,
+  `passes_status`, `passes_items`, `passes_settings` and `passes_measures`,
+  `rules.passes` in `meta.json`, and the figures `passes_tests` and
+  `passes_pairs`.
 
 ### Changed
 
