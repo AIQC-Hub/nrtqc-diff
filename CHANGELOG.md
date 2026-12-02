@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-02
+
 ### Added
 
 - **Merged passes and Upcast groups** (`data_format` 6): ctddump 0.41's
