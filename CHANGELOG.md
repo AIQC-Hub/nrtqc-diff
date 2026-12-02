@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Values**, a third page of the dashboard after Plots and Tables: the
+  selected profile's temperature and salinity as lines joining the levels
+  in order, with no QC flags, on one shared pressure axis whose zoom
+  refits each column's values to the depths on screen, and the
+  profile's group and pass marks in the facts above. It shows what the
+  values do, such as two passes merged into one profile. The levels follow
+  `src_observation_no`, the order the input file stored them in, when the
+  observations carry it, and `observation_no` (pressure order) until then.
+  The Plots and Values pages share one fetch of the observations.
+
 ## [0.21.0] - 2026-12-02
 
 ### Added

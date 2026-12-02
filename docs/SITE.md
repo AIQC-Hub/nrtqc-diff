@@ -7,7 +7,7 @@ the browser loads directly.
 ```
 site/
 ├── _quarto.yml           project, navbar, which folders are copied verbatim
-├── index.qmd             the dashboard: sidebar, then Plots and Tables
+├── index.qmd             the dashboard: sidebar, then Plots, Tables and Values
 ├── summary.qmd           every region and product at once
 ├── platforms.qmd         one product's platforms, each opening to its profiles
 ├── about.qmd             what the comparison means
@@ -82,11 +82,11 @@ the reason for having them. `regionProductTotals` groups by
 `data_mode` as well as region and product, so all three tables are sums over
 one query.
 
-**`index.qmd` is the drill-down.** It is a Quarto dashboard with two pages of
-its own, `Plots` and `Tables`, declared as level 1 headings and drawn as tabs
+**`index.qmd` is the drill-down.** It is a Quarto dashboard with three pages
+of its own, `Plots`, `Tables` and `Values`, declared as level 1 headings and drawn as tabs
 in the dashboard's own navbar, under the site navbar. A third level 1 heading,
-`# {.sidebar}`, makes the sidebar global, so it is the same sidebar on both
-pages rather than one per page. Its `title` is `Dashboard`, not the project
+`# {.sidebar}`, makes the sidebar global, so it is the same sidebar on every
+page rather than one per page. Its `title` is `Dashboard`, not the project
 title: that bar sits directly under the site navbar, which already carries the
 project title, so repeating it there said nothing twice.
 
@@ -147,7 +147,7 @@ plots fit the page where two stacked ones do not. Past two or three variables
 they wrap and the box scrolls. `.nq-plot` has a 320px minimum, which is what
 decides when that happens.
 
-Both pages open on the same line of **profile facts** (`profileFacts`): the
+Every page opens on the same line of **profile facts** (`profileFacts`): the
 profile id, its platform and how many profiles of that platform the product
 published, the product, the time, the position, the pressure range, the
 number of observations, the data mode group and the input file. The group
@@ -232,8 +232,8 @@ window takes the width out of the table, which scrolls sideways in the box it
 already has, rather than dropping the key under a panel too short to show it.
 
 Everything downstream of a selection is an Observable cell, so a click
-re-evaluates exactly the cells that depend on it and nothing else. Both pages
-are in the DOM at once and the tabs only show and hide them, so a cell on the
+re-evaluates exactly the cells that depend on it and nothing else. All three
+pages are in the DOM at once and the tabs only show and hide them, so a cell on the
 hidden page still updates.
 
 The **contingency tables** are the cross-tabulation the project is named for,
@@ -242,6 +242,39 @@ when it does not. Both axes carry a name in words with the column name under
 it, every flag value carries the word the IOC/Argo scheme gives it, and the
 line above the tables says what the red means, because that one is a setting
 of the build rather than anything the scheme fixes.
+
+**`Values`** shows the selected profile's values with no QC on them: each
+variable is a line joining its levels in order, with a small dot at each
+level, in one figure of a column per variable on a shared pressure axis
+(`valuesPlot`). It asks what the values do rather than what either source
+made of them. Two passes merged into one profile show as a line jumping
+between two curves at every level, a merge of several passes as a scatter
+around them, and a broken sensor or a profile stored upside down as a shape
+no cast has. Plots answer a different question, and their coloured markers
+hide that shape under them. The columns share the pressure axis because
+merged passes are read by holding temperature against salinity at the same
+depth: zooming into a few decibars of one zooms the other with it. Each
+column's value axis then refits to the levels in the pressure range on
+screen (`fitValuesToDepth`), or a zigzag of 0.1 in a column spanning 25 to 35
+is a strip a pixel wide; a column the reader zoomed, scrolled or dragged
+itself keeps the range they gave it, and a double click puts every axis
+back. The profile's own marks, its group and the tests that put it there, are in the
+facts line above the figure, as on the other pages; the page draws no flag
+of any observation.
+
+The order the levels are joined in decides what the line can show, so a note
+above the figure names it. It is `src_observation_no`, the level's place in
+the record as the input file stored it, when the observations carry that
+column, and `observation_no` otherwise (`levelOrderColumn`). ctddump up to
+0.41 numbers `observation_no` after sorting by pressure and drops the stored
+order, so today the line follows pressure: a merge the sort interleaved
+shows, but a cast that turns does not.
+
+The Plots and Values pages draw the same observations, so they are fetched
+once, in `profile_fetch`, for both. The cell hands over the promise inside an
+object rather than the rows: a promise a cell returns is resolved before the
+cells that use it run, and the pages would then have no moment at which to
+show their spinner.
 
 **`platforms.qmd` sits between the two.** An ordinary page, not a dashboard:
 a region, a product, a variable and a data mode are chosen at the top, and
@@ -429,7 +462,8 @@ The site has no test runner. After a change:
 1. `quarto render site` must exit 0.
 2. Open the rendered pages. On the dashboard, walk the three levels: pick each
    product, pick a profile with disagreements, confirm both plots draw on
-   `Plots` and that `Tables` shows the same profile, with its row marked in
+   `Plots`, that `Values` draws the same profile as lines, zooms both
+   columns together in depth and refits their values to the zoom, and that `Tables` shows the same profile, with its row marked in
    the table and the contingency totals matching it. On the summary page,
    switch the variable and confirm the counts change with it. On the
    platforms page, pick a product, open its largest platform and page through
