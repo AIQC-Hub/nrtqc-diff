@@ -38,6 +38,11 @@ _DROPPRES_STEP = {
     "key": "droppres",
     "label": "Upcasts dropped",
 }
+_MARKPASS_STEP = {
+    "dir": "clean/markpass",
+    "key": "markpass",
+    "label": "Upcasts kept apart, passes marked",
+}
 _DROPNA_STEP = {
     "dir": "clean/dropna",
     "key": "dropna",
@@ -60,6 +65,18 @@ CTDDUMP_STEPS: List[Dict[str, str]] = [
     _DEDUP_STEP,
 ]
 
+#: The steps of ctddump 0.41 and later, where ``markpass`` replaces
+#: ``droppres``: it keeps a separable upcast as a profile of its own and
+#: marks every profile's passes (``cast_pass``), dropping nothing.
+CTDDUMP_STEPS_0_41: List[Dict[str, str]] = [
+    _CONVERT_STEP,
+    _DROPQC_STEP,
+    _FILTER_STEP,
+    _MARKPASS_STEP,
+    _DROPNA_STEP,
+    _DEDUP_STEP,
+]
+
 #: The steps of ctddump before 0.38, which had no ``droppres`` and ran
 #: ``dropna`` before ``filter``.
 CTDDUMP_STEPS_BEFORE_0_38: List[Dict[str, str]] = [
@@ -72,10 +89,18 @@ CTDDUMP_STEPS_BEFORE_0_38: List[Dict[str, str]] = [
 
 #: The cases ctddump's ``markpres`` and ``droppres`` file a full cast under,
 #: in their order: a cast in one record (its upcast trimmed), a cast split
-#: over records (its upcast records dropped), upcast records only (kept and
-#: sorted), and a cast kept whole because its upcast holds the only
-#: temperature or salinity (both passes kept and sorted together).
-CAST_CASES: List[str] = ["one_record", "split_records", "up_only", "kept_whole"]
+#: over records (its upcast records dropped), a cast split over a ``D`` and
+#: an ``A`` record that only the direction mark tells apart (ctddump 0.41),
+#: upcast records only (kept and sorted), and a cast kept whole because its
+#: upcast holds the only temperature or salinity (both passes kept and
+#: sorted together). Since 0.41 the upcasts are kept apart, not dropped.
+CAST_CASES: List[str] = [
+    "one_record",
+    "split_records",
+    "split_by_mark",
+    "up_only",
+    "kept_whole",
+]
 
 #: The counts of an upcast summary (``markpres`` over whole files, or
 #: ``droppres`` in the cleaned data), as written there.
@@ -88,6 +113,7 @@ UPCAST_COUNT_COLUMNS: List[str] = [
     "n_levels_dropped",
     "n_platforms",
     "n_files",
+    "n_split_by_mark",
 ]
 
 #: The settings of ``markpres``'s upcast check, as its summary writes them.
@@ -116,14 +142,36 @@ DIRECTION_CLASSES: List[str] = ["full", "down", "up", "neither", "no_pres"]
 def ctddump_steps(reports: str) -> List[Dict[str, str]]:
     """
     The ctddump steps of the run whose reports are in ``reports``: those of
-    0.38 when a ``clean/droppres`` directory is there, else those before.
+    0.41 when a ``clean/markpass`` directory is there, of 0.38 to 0.40 when
+    a ``clean/droppres`` one is, else those before.
 
     :param reports: The ctddump ``report`` directory.
-    :return: :data:`CTDDUMP_STEPS` or :data:`CTDDUMP_STEPS_BEFORE_0_38`.
+    :return: :data:`CTDDUMP_STEPS_0_41`, :data:`CTDDUMP_STEPS` or
+             :data:`CTDDUMP_STEPS_BEFORE_0_38`.
     """
+    if os.path.isdir(os.path.join(reports, "clean", "markpass")):
+        return CTDDUMP_STEPS_0_41
     if os.path.isdir(os.path.join(reports, "clean", "droppres")):
         return CTDDUMP_STEPS
     return CTDDUMP_STEPS_BEFORE_0_38
+
+
+def cast_list_path(reports: str, source: str, kind: str) -> str:
+    """
+    Where the full casts of the cleaned data are listed: ``markpass``'s
+    ``clean/markpass/<stem>.casts.<kind>.tsv`` (ctddump 0.41 and later),
+    else ``droppres``'s ``clean/droppres/<stem>.<kind>.tsv`` (0.38 to 0.40).
+    The two have the same columns; 0.41 adds ``n_split_by_mark``.
+
+    :param reports: The ctddump ``report`` directory.
+    :param source: The dataset's file stem.
+    :param kind: ``profiles``, ``platforms`` or ``summary``.
+    :return: The path, which may not exist.
+    """
+    marked = os.path.join(reports, "clean", "markpass", f"{source}.casts.{kind}.tsv")
+    if os.path.isfile(marked):
+        return marked
+    return os.path.join(reports, "clean", "droppres", f"{source}.{kind}.tsv")
 
 
 #: The data mode values ctddump counts per variable, as the column suffix and
@@ -662,7 +710,7 @@ def upcast_cast_profiles(spec: DatasetSpec, reports: str) -> Optional[pl.DataFra
     """
     if not spec.source:
         return None
-    path = os.path.join(reports, "clean", "droppres", f"{spec.source}.profiles.tsv")
+    path = cast_list_path(reports, spec.source, "profiles")
     if not os.path.isfile(path):
         return None
     table = _read_tsv(path)
@@ -831,9 +879,7 @@ def upcast_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     """
     frames = []
     for spec in _sourced(config):
-        cleaned = os.path.join(
-            reports, "clean", "droppres", f"{spec.source}.profiles.tsv"
-        )
+        cleaned = cast_list_path(reports, spec.source, "profiles")
         if not os.path.isfile(cleaned):
             continue
         order_path = _order_list_path(spec, reports)
@@ -955,17 +1001,13 @@ def upcast_platform_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     counts = [c for c in UPCAST_COUNT_COLUMNS if c != "n_platforms"]
     frames = []
     for spec in _sourced(config):
-        path = os.path.join(
-            reports, "clean", "droppres", f"{spec.source}.platforms.tsv"
-        )
+        path = cast_list_path(reports, spec.source, "platforms")
         if not os.path.isfile(path):
             continue
         table = _read_tsv(path)
         if not table.height:
             continue
-        casts_path = os.path.join(
-            reports, "clean", "droppres", f"{spec.source}.profiles.tsv"
-        )
+        casts_path = cast_list_path(reports, spec.source, "profiles")
         unsorted = (
             _with_kept_order(_read_tsv(casts_path), _order_list_path(spec, reports))
             .filter(pl.col("case") == "split_records")

@@ -49,15 +49,20 @@ from nrtqc_diff.config import (
     VariableSpec,
 )
 from nrtqc_diff.data_mode import (
+    CAST_PASS_COLUMN,
     DATA_MODES,
     DELAYED,
     ESTIMATED_DELAYED,
+    MIXED,
+    MIXED_BY_COLUMN,
     NRT,
     UNKNOWN,
+    UP,
     input_only_share,
     is_delayed,
     is_estimated,
     is_unknown,
+    pass_group,
     profile_data_mode,
     sea_floor_elevation,
 )
@@ -79,6 +84,7 @@ from nrtqc_diff.reports import (
     CAST_CASES,
     DUP_TIME_CLASSES,
     DUP_VALUE_CLASSES,
+    ctddump_steps,
     dropped_platform_table,
     duplicate_rules,
     match_class,
@@ -95,7 +101,7 @@ from nrtqc_diff.reports import (
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 16
+ANALYSES_FORMAT: int = 17
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -105,7 +111,9 @@ LAND: str = "land"
 
 #: The groups every profile is filed under by the analyses, in the order
 #: they are decided and shown. Land comes first: a profile on land is left
-#: out whatever its data mode.
+#: out whatever its data mode. Then ctddump's pass marks (0.41 and later):
+#: a profile holding several passes, then an upcast kept apart, whatever
+#: their data mode, so the data mode groups hold downcasts only.
 ANALYSIS_GROUPS: List[Dict[str, str]] = [
     {
         "key": LAND,
@@ -113,6 +121,23 @@ ANALYSIS_GROUPS: List[Dict[str, str]] = [
         "description": (
             "The bathymetry puts the position at or above sea level. Left out "
             "of every analysis after the depth one."
+        ),
+    },
+    {
+        "key": MIXED,
+        "label": "Merged passes",
+        "description": (
+            "ctddump marks two or more passes in the profile (cast_pass "
+            "mixed), kept whole and sorted by pressure: the tests read the "
+            "joins between the passes. Left out of the comparisons."
+        ),
+    },
+    {
+        "key": UP,
+        "label": "Upcast",
+        "description": (
+            "An upcast ctddump keeps as a profile of its own (cast_pass up). "
+            "Left out of the comparisons."
         ),
     },
     {
@@ -184,7 +209,13 @@ LAND_CAUSES: List[str] = ["whole_degrees", "shore", "low_far", "inland"]
 POSITION_BAD_VALUES: List[int] = list(DEFAULT_BAD_FLAG_VALUES)
 
 #: Profile columns copied from the input when present.
-OPTIONAL_FIRST_COLUMNS: List[str] = ["profile_timestamp", "longitude", "latitude"]
+OPTIONAL_FIRST_COLUMNS: List[str] = [
+    "profile_timestamp",
+    "longitude",
+    "latitude",
+    CAST_PASS_COLUMN,
+    MIXED_BY_COLUMN,
+]
 
 #: The kinds ctddump's ``checkpres`` lists a source profile under: its
 #: pressure steps down somewhere, ``reversed`` (stored bottom up) or
@@ -194,12 +225,26 @@ LISTED_KINDS: List[str] = ["reversed", "non_monotonic"]
 #: The order a profile is filed under for each case of a full cast that
 #: ctddump 0.38's ``droppres`` lists (:data:`~nrtqc_diff.reports.CAST_CASES`).
 CAST_ORDERS: Dict[str, str] = dict(
-    zip(CAST_CASES, ["upcast_trimmed", "upcast_dropped", "upcast_only", "kept_whole"])
+    zip(
+        CAST_CASES,
+        [
+            "upcast_trimmed",
+            "upcast_dropped",
+            "split_by_mark",
+            "upcast_only",
+            "kept_whole",
+        ],
+    )
 )
 
 #: The order of a split cast whose downcast kept was itself stored out of
 #: order (``kept_unsorted`` of :func:`~nrtqc_diff.reports.upcast_cast_profiles`).
 UNSORTED_DOWNCAST_ORDER: str = "upcast_dropped_unsorted"
+
+#: The order of an upcast ctddump 0.41 keeps as a profile of its own
+#: (``cast_pass`` ``up``), separated from a full cast or from records with
+#: no downcast. Decided before both lists.
+UPCAST_APART_ORDER: str = "upcast_apart"
 
 #: Every order a full cast of ``droppres``'s list can be filed under, in
 #: :data:`PRES_ORDERS`'s order.
@@ -207,6 +252,7 @@ CAST_ORDER_VALUES: List[str] = [
     "upcast_trimmed",
     "upcast_dropped",
     UNSORTED_DOWNCAST_ORDER,
+    "split_by_mark",
     "upcast_only",
     "kept_whole",
 ]
@@ -226,20 +272,25 @@ ORDER_CASES: Dict[str, str] = {
 #: into one and interleaved by the sort. ``monotonic``: no listed source
 #: profile; it never steps down, though it may repeat a pressure, and it may
 #: still be a merge of parts each stored in order, which the list cannot
-#: show. The last five are the full casts of ctddump 0.38's ``droppres``
-#: list, which take precedence over the pressure order list:
-#: ``upcast_trimmed``, a cast in one record whose levels after the deepest
-#: were dropped; ``upcast_dropped``, a downcast record stored in order whose
-#: upcast records were dropped; ``upcast_dropped_unsorted``, the same with a
-#: downcast record itself stored out of order; ``upcast_only``, upcast
-#: records only, kept and sorted; and ``kept_whole``, a cast kept with both
-#: passes, interleaved by the sort, because its upcast holds the only
-#: temperature or salinity. Empty where the dataset has no list to say.
+#: show. The next six are the full casts of ctddump 0.38's ``droppres``
+#: list (0.41's ``markpass``), which take precedence over the pressure order
+#: list: ``upcast_trimmed``, a cast in one record whose levels after the
+#: deepest were dropped (kept apart since 0.41); ``upcast_dropped``, a
+#: downcast record stored in order whose upcast records were dropped (kept
+#: apart since 0.41); ``upcast_dropped_unsorted``, the same with a downcast
+#: record itself stored out of order; ``split_by_mark``, a ``D`` record whose
+#: ``A`` record only the direction mark told apart (0.41); ``upcast_only``,
+#: upcast records only, kept and sorted; and ``kept_whole``, a cast kept
+#: with both passes, interleaved by the sort, because its upcast holds the
+#: only temperature or salinity. The last, ``upcast_apart``, is the upcast
+#: ctddump 0.41 keeps as a profile of its own. Empty where the dataset has
+#: no list to say.
 PRES_ORDERS: List[str] = [
     "monotonic",
     *LISTED_KINDS,
     "merged",
     *CAST_ORDER_VALUES,
+    UPCAST_APART_ORDER,
 ]
 
 #: The :data:`PRES_ORDERS` in words, for meta.json.
@@ -248,18 +299,30 @@ PRES_ORDER_LABELS: Dict[str, str] = {
     "reversed": "Stored bottom up",
     "non_monotonic": "Stored down and up",
     "merged": "Merged from several",
-    "upcast_trimmed": "Full cast, upcast trimmed",
+    "upcast_trimmed": "Full cast in one record, its downcast",
     "upcast_dropped": "Down and up records, downcast in order",
     "upcast_dropped_unsorted": "Down and up records, downcast out of order",
+    "split_by_mark": "Down and up records told apart by the direction mark",
     "upcast_only": "Upcast records only",
     "kept_whole": "Full cast kept whole",
+    UPCAST_APART_ORDER: "Upcast kept apart",
 }
 
-#: Each case of :data:`CAST_CASES` in words, for meta.json: what ctddump did
-#: with the cast, whatever order its profile is filed under.
+#: Each case of :data:`CAST_CASES` in words, for meta.json: what ctddump
+#: 0.38 to 0.40 did with the cast, whatever order its profile is filed under.
 CAST_CASE_LABELS: Dict[str, str] = {
     "one_record": "Full cast, upcast trimmed",
     "split_records": "Down and up records, upcast dropped",
+    "split_by_mark": "Down and up records by the direction mark",
+    "up_only": "Upcast records only",
+    "kept_whole": "Full cast kept whole",
+}
+
+#: The same for ctddump 0.41 and later, which keeps the upcast apart instead.
+CAST_CASE_LABELS_KEPT: Dict[str, str] = {
+    "one_record": "Full cast, upcast kept apart",
+    "split_records": "Down and up records, upcast kept apart",
+    "split_by_mark": "Down and up records by the direction mark",
     "up_only": "Upcast records only",
     "kept_whole": "Full cast kept whole",
 }
@@ -523,6 +586,22 @@ def profile_summary(
             pl.lit(dataset.product).alias("product"),
             pl.lit(dataset.label).alias("label"),
         )
+        .pipe(_with_pass_columns)
+    )
+
+
+def _with_pass_columns(profiles: pl.DataFrame) -> pl.DataFrame:
+    """
+    ``cast_pass`` and ``mixed_by`` as text, null for an input from ctddump
+    before 0.41, which has neither.
+    """
+    return profiles.with_columns(
+        (
+            pl.col(name).cast(pl.Utf8)
+            if name in profiles.columns
+            else pl.lit(None, dtype=pl.Utf8)
+        ).alias(name)
+        for name in (CAST_PASS_COLUMN, MIXED_BY_COLUMN)
     )
 
 
@@ -532,11 +611,13 @@ def classify(
     """
     File every profile under one of :data:`ANALYSIS_GROUPS`, per variable.
 
-    Land and declared delayed mode are properties of the profile, so they
-    are the same for every variable. The estimate is not: the share of a
-    variable is the observations only the input flags, over those whose
-    input flag says anything, computed only for a variable with at least
-    ``estimated_min_observations`` such observations, and a profile is
+    Land, ctddump's pass marks (:func:`~nrtqc_diff.data_mode.pass_group`:
+    merged passes, then an upcast kept apart) and declared delayed mode are
+    properties of the profile, so they are the same for every variable. The
+    estimate is not: the share of a variable is the observations only the
+    input flags, over those whose input flag says anything, computed only
+    for a variable with at least ``estimated_min_observations`` such
+    observations, and a profile is
     estimated delayed mode for each variable whose share reaches
     ``estimated_min_share`` (:func:`~nrtqc_diff.data_mode.is_estimated`, the
     rule the build applies too). An operator who reworked the salinity of a
@@ -552,15 +633,22 @@ def classify(
              ``{variable}_group``.
     """
     land = (pl.col("elevation") >= 0).fill_null(False)
+    passes = pass_group(pl.col(CAST_PASS_COLUMN))
     rule = config.data_mode
     per_variable = []
     for variable in config.variables:
         name = variable.name
         share = input_only_share(name, rule)
-        estimated = ~pl.col("land") & is_estimated(share, pl.col("data_mode"), rule)
+        estimated = (
+            ~pl.col("land")
+            & passes.is_null()
+            & is_estimated(share, pl.col("data_mode"), rule)
+        )
         group = (
             pl.when(pl.col("land"))
             .then(pl.lit(LAND))
+            .when(passes.is_not_null())
+            .then(passes)
             .when(pl.col("data_mode") == DELAYED)
             .then(pl.lit(DELAYED))
             .when(estimated)
@@ -572,7 +660,21 @@ def classify(
             estimated.alias(f"{name}_estimated"),
             group.alias(f"{name}_group"),
         ]
-    return profiles.with_columns(land.alias("land")).with_columns(per_variable)
+    return (
+        profiles.pipe(_with_pass_columns)
+        .with_columns(land.alias("land"))
+        .with_columns(per_variable)
+    )
+
+
+def _is_up(frame: pl.DataFrame) -> pl.Expr:
+    """
+    Whether a profile is an upcast ctddump 0.41 keeps apart; never for an
+    input without ``cast_pass``.
+    """
+    if CAST_PASS_COLUMN not in frame.columns:
+        return pl.lit(False)
+    return (pl.col(CAST_PASS_COLUMN).cast(pl.Utf8) == UP).fill_null(False)
 
 
 def _listed_orders(
@@ -581,7 +683,9 @@ def _listed_orders(
     """
     The order of each profile that ctddump's ``checkpres`` list holds a
     source profile of, and the listed profiles matched per kind: see
-    :func:`pressure_orders`.
+    :func:`pressure_orders`. A listed record that matches a downcast and the
+    upcast ctddump 0.41 cut from it (they share file, time and position)
+    belongs to the downcast.
     """
     unknown = sorted(set(listed["kind"].drop_nulls().to_list()) - set(LISTED_KINDS))
     if unknown:
@@ -603,6 +707,7 @@ def _listed_orders(
         pl.col("longitude").cast(pl.Float64).alias("_lon"),
         pl.col("latitude").cast(pl.Float64).alias("_lat"),
         pl.col("n_obs").alias("_n_out"),
+        _is_up(output).alias("_up"),
     )
     pairs = (
         listed.with_row_index("_row")
@@ -612,6 +717,7 @@ def _listed_orders(
             & ((pl.col("_lat") - pl.col("latitude")).abs() <= tolerance)
         )
     )
+    pairs = pairs.filter(~pl.col("_up") | pl.col("_up").all().over("_row")).drop("_up")
     if pairs["_row"].is_duplicated().any():
         raise ValueError(
             "A profile of ctddump's checkpres list matches more than one "
@@ -640,7 +746,10 @@ def _listed_orders(
 def _cast_orders(output: pl.DataFrame, casts: pl.DataFrame) -> pl.DataFrame:
     """
     The order of each profile that ctddump's ``droppres`` list holds as a
-    full cast: see :func:`pressure_orders`.
+    full cast: see :func:`pressure_orders`. With ctddump 0.41's
+    ``cast_pass``, a cast of upcast records only is the ``up`` profile and
+    any other cast the profile that is not ``up``: a downcast and its
+    upcast kept apart share platform, time and position.
     """
     needed = ["profile_timestamp", "longitude", "latitude"]
     missing = [c for c in needed if c not in output.columns]
@@ -655,6 +764,11 @@ def _cast_orders(output: pl.DataFrame, casts: pl.DataFrame) -> pl.DataFrame:
         pl.col("profile_timestamp").cast(pl.Utf8).alias("_time"),
         pl.col("longitude").cast(pl.Float64).alias("_lon"),
         pl.col("latitude").cast(pl.Float64).alias("_lat"),
+        _is_up(output).alias("_up"),
+    )
+    marked = (
+        CAST_PASS_COLUMN in output.columns
+        and output[CAST_PASS_COLUMN].is_not_null().any()
     )
     if "kept_unsorted" not in casts.columns:
         casts = casts.with_columns(pl.lit(None, pl.Boolean).alias("kept_unsorted"))
@@ -666,9 +780,10 @@ def _cast_orders(output: pl.DataFrame, casts: pl.DataFrame) -> pl.DataFrame:
             "latitude",
             "case",
             "kept_unsorted",
+            ((pl.col("case") == "up_only") & pl.lit(marked)).alias("_up"),
         )
         .with_row_index("_row")
-        .join(out, on=["platform_code", "_time"], how="inner")
+        .join(out, on=["platform_code", "_time", "_up"], how="inner")
         .filter(
             ((pl.col("_lon") - pl.col("longitude")).abs() <= tolerance)
             & ((pl.col("_lat") - pl.col("latitude")).abs() <= tolerance)
@@ -726,6 +841,11 @@ def pressure_orders(
     tell, it stays ``upcast_dropped``. A cast that matches nothing was
     dropped by ``dropna`` or ``dedup``.
 
+    With ctddump 0.41, an upcast kept as a profile of its own (``cast_pass``
+    ``up``) is filed under :data:`UPCAST_APART_ORDER`, unless it is a cast
+    of upcast records only (``upcast_only``). It shares its downcast's
+    file, time and position, so both lists are matched to the downcast.
+
     :param profiles: One dataset's profiles, from :func:`profile_summary`,
                      with ``n_obs``, and the columns each list is matched on.
     :param listed: The ``checkpres`` list, from
@@ -759,11 +879,16 @@ def pressure_orders(
         orders = orders.join(_cast_orders(profiles, casts), on=PROFILE_KEYS, how="left")
     else:
         orders = orders.with_columns(pl.lit(None, pl.Utf8).alias("_cast"))
-    orders = orders.select(
+    apart = pl.when(_is_up(profiles)).then(pl.lit(UPCAST_APART_ORDER))
+    orders = orders.join(
+        profiles.select(*PROFILE_KEYS, apart.alias("_apart")), on=PROFILE_KEYS
+    ).select(
         *PROFILE_KEYS,
-        pl.coalesce("_cast", "_listed", pl.lit(PRES_ORDERS[0])).alias("pres_order"),
+        pl.coalesce("_cast", "_apart", "_listed", pl.lit(PRES_ORDERS[0])).alias(
+            "pres_order"
+        ),
     )
-    for order in ["merged", *CAST_ORDER_VALUES]:
+    for order in ["merged", *CAST_ORDER_VALUES, UPCAST_APART_ORDER]:
         counts[order] = int((orders["pres_order"] == order).sum())
     return orders, counts
 
@@ -809,6 +934,7 @@ PRES_ORDER_COUNTS: List[str] = [
     *[f"n_{k}_matched" for k in LISTED_KINDS],
     "n_merged",
     *[f"n_{o}" for o in CAST_ORDER_VALUES],
+    f"n_{UPCAST_APART_ORDER}",
 ]
 
 
@@ -835,7 +961,11 @@ def with_pressure_orders(
         reports = spec.ctddump_reports
         listed = pressure_order_profiles(dataset, reports) if reports else None
         casts = upcast_cast_profiles(dataset, reports) if reports else None
-        mine = profiles.filter(pl.col("dataset_id") == dataset.id).select(PROFILE_KEYS)
+        mine = (
+            profiles.filter(pl.col("dataset_id") == dataset.id)
+            .pipe(_with_pass_columns)
+            .select(*PROFILE_KEYS, CAST_PASS_COLUMN)
+        )
         if listed is not None or casts is not None:
             platforms = sorted(
                 set(listed["platform_code"].to_list() if listed is not None else [])
@@ -858,6 +988,7 @@ def with_pressure_orders(
                     for o in CAST_ORDER_VALUES
                 }
             )
+            row[f"n_{UPCAST_APART_ORDER}"] = matched[UPCAST_APART_ORDER]
             counts.append(row)
     joined = profiles.join(
         pl.concat(orders), on=["dataset_id", *PROFILE_KEYS], how="left"
@@ -4494,7 +4625,13 @@ def _write(
                 "repeat_kinds": REPEAT_KINDS,
                 "cast_orders": CAST_ORDERS,
                 "cast_order_values": CAST_ORDER_VALUES,
-                "case_labels": CAST_CASE_LABELS,
+                "case_labels": (
+                    CAST_CASE_LABELS_KEPT
+                    if spec.ctddump_reports
+                    and ctddump_steps(spec.ctddump_reports)[3]["key"] == "markpass"
+                    else CAST_CASE_LABELS
+                ),
+                "upcast_apart_order": UPCAST_APART_ORDER,
                 "unsorted_downcast_order": UNSORTED_DOWNCAST_ORDER,
                 "upcast_settings": (
                     upcast_settings(config, spec.ctddump_reports)

@@ -18,6 +18,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   `mixed_by_column` and `mixed_tests`, and the profile facts say which
   tests found a profile's merged passes. An input from ctddump before 0.41
   has neither group.
+- **The same groups in the Analyses** (`analyses_format` 17): `mixed` and
+  `up` after `land` in every table's groups, so the item comparisons over
+  `nrt` profiles hold downcasts only. ctddump 0.41's reports are read:
+  `conversion_steps` gains `markpass` in place of `droppres`, and the cast
+  lists come from `clean/markpass/<stem>.casts.*.tsv`. A cast split by the
+  direction mark is a new case and order, `split_by_mark`, and an upcast
+  kept apart a new order, `upcast_apart` (`n_split_by_mark`,
+  `n_upcast_apart` in `conversion_pressure_order`).
+
+### Changed
+
+- The cast list and the pressure order list are matched to the profile
+  that is not an upcast: a downcast and the upcast ctddump 0.41 keeps apart
+  share file, time and position. The Pressure order and upcasts page says
+  what 0.41 does instead of dropping, and its "Levels dropped" columns are
+  "Upcast levels".
 
 ## [0.20.0] - 2026-11-30
 

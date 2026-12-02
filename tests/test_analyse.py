@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from nrtqc_diff.analyse import (
+    ANALYSIS_GROUPS,
     COVERAGE_CLASSES,
     RESPONSE_TESTS,
     SET_ASIDE_ITEMS,
@@ -523,8 +524,10 @@ def test_the_cube_keeps_the_stored_pressure_order(analysed):
         "upcast_trimmed",
         "upcast_dropped",
         "upcast_dropped_unsorted",
+        "split_by_mark",
         "upcast_only",
         "kept_whole",
+        "upcast_apart",
     ]
     assert meta["rules"]["pres_order"]["cast_orders"]["kept_whole"] == "kept_whole"
     assert "upcast_dropped_unsorted" in meta["rules"]["pres_order"]["cast_order_values"]
@@ -544,6 +547,7 @@ def test_the_upcast_reports_are_read(analysed):
     assert casts["case"].to_list() == [
         "one_record",
         "split_records",
+        "split_by_mark",
         "up_only",
         "kept_whole",
     ]
@@ -825,8 +829,10 @@ def test_a_listed_profile_is_told_by_its_file_time_and_position():
         "upcast_trimmed": 0,
         "upcast_dropped": 0,
         "upcast_dropped_unsorted": 0,
+        "split_by_mark": 0,
         "upcast_only": 0,
         "kept_whole": 0,
+        "upcast_apart": 0,
     }
 
     unlisted, none = pressure_orders(profiles, None)
@@ -838,6 +844,55 @@ def test_a_listed_profile_is_told_by_its_file_time_and_position():
         pressure_orders(same, _listed([("F", "A", 10.5, 5.0, 60.0, "reversed", 10)]))
     with pytest.raises(ValueError, match="kinds"):
         pressure_orders(profiles, _listed([("F", "A", 10.5, 5.0, 60.0, "odd", 1)]))
+
+
+def test_an_upcast_kept_apart_leaves_both_lists_to_its_downcast():
+    """ctddump 0.41 keeps the upcast of a full cast as a profile of its own,
+    with its downcast's file, time and position: the cast and the order
+    lists match the downcast, the upcast is filed apart, and a cast of
+    upcast records only matches its up profile."""
+    profiles = pl.DataFrame(
+        {
+            "platform_code": ["A", "A", "B"],
+            "profile_no": [1, 2, 1],
+            "cast_pass": ["down", "up", "up"],
+            "filename": ["F", "F", "G"],
+            "profile_time": [10.5, 10.5, 12.0],
+            "profile_timestamp": [
+                "2000-01-01 12:00:00",
+                "2000-01-01 12:00:00",
+                "2000-01-03 00:00:00",
+            ],
+            "longitude": [5.0, 5.0, 5.0],
+            "latitude": [60.0] * 3,
+            "n_obs": [10, 8, 10],
+        }
+    )
+    listed = _listed([("F", "A", 10.5, 5.0, 60.0, "non_monotonic", 18)])
+    casts = _casts(
+        [
+            ("A", "2000-01-01 12:00:00", 5.0, 60.0, "one_record"),
+            ("B", "2000-01-03 00:00:00", 5.0, 60.0, "up_only"),
+        ]
+    )
+    orders, counts = pressure_orders(profiles, listed, casts)
+    by_key = {
+        (r["platform_code"], r["profile_no"]): r["pres_order"]
+        for r in orders.iter_rows(named=True)
+    }
+    assert by_key == {
+        ("A", 1): "upcast_trimmed",
+        ("A", 2): "upcast_apart",
+        ("B", 1): "upcast_only",
+    }
+    assert counts["non_monotonic"] == 1
+    assert counts["upcast_apart"] == 1
+    # Without the cast list, the order list alone files the downcast.
+    alone, _ = pressure_orders(profiles, listed)
+    assert alone.filter(pl.col("profile_no") == 1)["pres_order"].to_list() == [
+        "non_monotonic",
+        "upcast_apart",
+    ]
 
 
 def test_duplicates_are_split_within_and_across_platforms(analysed):
@@ -1050,6 +1105,22 @@ def test_each_variable_is_estimated_on_its_own(tmp_path):
         "BOTH": ("estimated_delayed", "estimated_delayed"),
         "DM": ("delayed", "delayed"),
     }
+
+    # ctddump's pass marks come after land and before the data mode, and a
+    # profile in a pass group is not estimated.
+    marked = profiles.with_columns(
+        pl.Series("cast_pass", ["mixed", "up", "down"]),
+        pl.Series("elevation", [-50.0, 3.0, -50.0]),
+    )
+    rows = {
+        row["platform_code"]: row
+        for row in classify(marked, config, config.analyses).iter_rows(named=True)
+    }
+    assert (rows["SAL"]["temp_group"], rows["SAL"]["psal_group"]) == ("mixed", "mixed")
+    assert not rows["SAL"]["psal_estimated"]
+    assert rows["BOTH"]["temp_group"] == "land"
+    assert rows["DM"]["temp_group"] == "delayed"
+    assert [g["key"] for g in ANALYSIS_GROUPS][:3] == ["land", "mixed", "up"]
 
 
 def test_paired_casts_are_compared_level_by_level_with_cora(tmp_path):
