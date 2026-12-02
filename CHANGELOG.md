@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-02
+
 ### Added
 
 - **Values**, a third page of the dashboard after Plots and Tables: the
