@@ -122,9 +122,10 @@ function axisLimits(values, options = {}) {
  *
  * @param {object} Plotly the Plotly namespace.
  * @param {HTMLElement} node the plot node, already drawn.
+ * @param {Array<string>} [axes] the layout names of the axes to defend, for a
+ *        figure with more than one x axis.
  */
-function holdSpanWhileDragging(Plotly, node) {
-  const axes = ["xaxis", "yaxis"];
+function holdSpanWhileDragging(Plotly, node, axes = ["xaxis", "yaxis"]) {
   let started = null;
   let correcting = false;
 
@@ -389,6 +390,208 @@ export async function profilePlot(rows, options) {
     holdSpanWhileDragging(Plotly, node);
   }
   return node;
+}
+
+/**
+ * The shallowest and deepest pressure among a profile's observations.
+ *
+ * A loop rather than `Math.min(...)`, which spreads every observation onto
+ * the stack.
+ *
+ * @param {Array<object>} rows the profile's observations.
+ * @returns {Array<number>|null} `[shallowest, deepest]`, or null when no
+ *          observation has a pressure.
+ */
+export function pressureRange(rows) {
+  let range = null;
+  for (const { pres } of rows) {
+    if (pres === null || pres === undefined) continue;
+    range = range ? [Math.min(range[0], pres), Math.max(range[1], pres)] : [pres, pres];
+  }
+  return range;
+}
+
+/**
+ * The column a profile's levels are joined in, on the Values page.
+ *
+ * `src_observation_no` is the level's place in the record as the source file
+ * stored it, which ctddump keeps from its next release on. Until then the
+ * only order there is is `observation_no`, which ctddump numbers after
+ * sorting by pressure. Asked of the rows rather than of the catalog, so the
+ * page follows whichever data it is given.
+ *
+ * @param {Array<object>} rows the profile's observations.
+ * @returns {string} `src_observation_no` or `observation_no`.
+ */
+export function levelOrderColumn(rows) {
+  const stored = rows.some(
+    (row) => row.src_observation_no !== null && row.src_observation_no !== undefined
+  );
+  return stored ? "src_observation_no" : "observation_no";
+}
+
+/**
+ * Draw every variable of one profile as lines in level order, no QC.
+ *
+ * The Values page asks what the values themselves do: whether a profile
+ * holds two passes, where a cast turns, whether a sensor broke. Markers
+ * coloured by flag answer a different question and hide the shape under
+ * them, so here each variable is one line joining its levels in order, with
+ * a small dot at each level so that the spacing of the levels shows too: a
+ * merge of several passes is often twice as dense as the platform's clean
+ * casts.
+ *
+ * One figure with a column per variable, all on one pressure axis. Merged
+ * passes are read by holding temperature against salinity at the same depth,
+ * so zooming into a few decibars of one has to zoom the other with it.
+ *
+ * @param {Array<object>} rows the profile's observations, any order.
+ * @param {object} options
+ * @param {Array<object>} options.variables the `variables` array of
+ *   catalog.json, one column each, in that order.
+ * @param {string} [options.order] the column the levels are joined in;
+ *   `levelOrderColumn(rows)` when left out.
+ * @returns {Promise<HTMLElement>} the plot node.
+ */
+export async function valuesPlot(rows, options) {
+  const { variables, order = levelOrderColumn(rows) } = options;
+  const node = document.createElement("div");
+  node.className = "nq-plot nq-values-plot";
+
+  const ordered = [...rows].sort((a, b) => Number(a[order]) - Number(b[order]));
+  const series = variables.map((variable) =>
+    ordered.filter((row) => Number.isFinite(row[variable.name]) && Number.isFinite(row.pres))
+  );
+  if (series.every((levels) => levels.length === 0)) {
+    node.textContent = "No measurements in this profile.";
+    node.classList.add("nq-empty");
+    return node;
+  }
+
+  const Plotly = await loadPlotly();
+  const gap = 0.06;
+  const width = (1 - gap * (variables.length - 1)) / variables.length;
+  const axisName = (index) => (index === 0 ? "x" : `x${index + 1}`);
+  const layoutName = (index) => (index === 0 ? "xaxis" : `xaxis${index + 1}`);
+
+  const traces = [];
+  const layout = {
+    margin: { l: 58, r: 16, t: 16, b: 44 },
+    showlegend: false,
+    plot_bgcolor: "#ffffff",
+    paper_bgcolor: "#ffffff",
+    hovermode: "closest",
+    yaxis: {
+      title: { text: "Pressure (db)" },
+      gridcolor: "#eceff2",
+      ...axisLimits(
+        series.flat().map((row) => row.pres),
+        { reversed: true }
+      ),
+    },
+  };
+
+  variables.forEach((variable, index) => {
+    const levels = series[index];
+    const start = index * (width + gap);
+    traces.push({
+      x: levels.map((row) => row[variable.name]),
+      y: levels.map((row) => row.pres),
+      customdata: levels.map((row) => row[order]),
+      xaxis: axisName(index),
+      yaxis: "y",
+      type: "scatter",
+      mode: "lines+markers",
+      line: { color: "#33383d", width: 1 },
+      marker: { color: "#33383d", size: 3 },
+      name: variable.label,
+      hoverlabel: {
+        align: "left",
+        bgcolor: "#ffffff",
+        bordercolor: "#33383d",
+        font: { color: "#33383d", size: 12 },
+      },
+      hovertemplate:
+        `<b>${variable.label} %{x:.3f}</b> ${variable.unit ?? ""}<br>` +
+        `pressure %{y:.1f} db, level %{customdata}` +
+        "<extra></extra>",
+    });
+    layout[layoutName(index)] = {
+      domain: [start, start + width],
+      anchor: "y",
+      title: {
+        text: variable.unit ? `${variable.label} (${variable.unit})` : variable.label,
+      },
+      zeroline: false,
+      gridcolor: "#eceff2",
+      ...axisLimits(levels.map((row) => row[variable.name])),
+    };
+  });
+
+  const config = {
+    responsive: true,
+    scrollZoom: true,
+    displaylogo: false,
+    modeBarButtonsToRemove: ["select2d", "lasso2d", "toggleSpikelines"],
+  };
+
+  await Plotly.newPlot(node, traces, layout, config);
+  fitToBox(Plotly, node);
+  holdSpanWhileDragging(Plotly, node, [
+    "yaxis",
+    ...variables.map((_, index) => layoutName(index)),
+  ]);
+  // After the drag guard, so that it has read the pan before the columns are
+  // refitted under it.
+  fitValuesToDepth(
+    Plotly,
+    node,
+    traces.map((trace, index) => ({ axis: layoutName(index), x: trace.x, y: trace.y }))
+  );
+  return node;
+}
+
+/**
+ * Fit each column's value axis to the levels in the pressure range on screen.
+ *
+ * The columns share their pressure axis, so zooming into a few decibars of
+ * one zooms them all in depth, but each value axis kept the whole profile's
+ * range: a salinity zigzag of 0.1 in a column spanning 25 to 35 was a strip
+ * one pixel wide. Whenever the pressure range changes, every column the
+ * reader did not zoom itself is refitted to the values between the two
+ * pressures on screen, with the same margin the opening view has. A column
+ * the reader box zoomed, scrolled or dragged keeps the range they gave it;
+ * a double click puts every axis back.
+ *
+ * @param {object} Plotly the Plotly namespace.
+ * @param {HTMLElement} node the plot node, already drawn.
+ * @param {Array<object>} columns `{axis, x, y}` per column: the layout name
+ *        of its value axis, its values and their pressures.
+ */
+function fitValuesToDepth(Plotly, node, columns) {
+  node.on("plotly_relayout", (event) => {
+    const keys = Object.keys(event ?? {});
+    // Only a change of depth asks for a refit. The refit itself changes
+    // value axes alone, so it never sets this off again.
+    if (!keys.some((key) => key.startsWith("yaxis"))) return;
+    const [top, bottom] = node._fullLayout.yaxis.range;
+    const low = Math.min(top, bottom);
+    const high = Math.max(top, bottom);
+
+    const update = {};
+    for (const { axis, x, y } of columns) {
+      if (keys.some((key) => key.startsWith(`${axis}.`))) continue;
+      const visible = x.filter((_, index) => y[index] >= low && y[index] <= high);
+      const { minallowed, maxallowed } = axisBounds(visible);
+      if (minallowed === undefined) continue;
+      const limits = node._fullLayout[axis];
+      update[`${axis}.range`] = [
+        Math.max(minallowed, limits.minallowed ?? -Infinity),
+        Math.min(maxallowed, limits.maxallowed ?? Infinity),
+      ];
+    }
+    if (Object.keys(update).length > 0) Plotly.relayout(node, update);
+  });
 }
 
 /**

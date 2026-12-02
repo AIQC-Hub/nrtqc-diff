@@ -123,6 +123,24 @@ platform_profiles = profile_row
   : null
 ```
 
+```{ojs}
+//| output: false
+// The selected profile's observations, fetched once for both pages that draw
+// them. Wrapped in an object so that the pages are handed the promise rather
+// than made to wait for it: Observable resolves a promise a cell returns
+// before running the cells that use it, and the pages would then have no
+// moment at which to show their spinner.
+profile_fetch = profile_row
+  ? {
+      entry: datasets_by_id.get(profile_row.dataset_id),
+      rows: app.profileObservations(
+        datasets_by_id.get(profile_row.dataset_id),
+        profile_row.profile_id
+      )
+    }
+  : null
+```
+
 # Plots {orientation="rows"}
 
 ## Row
@@ -153,8 +171,7 @@ platform_profiles = profile_row
     yield htl.html`<p class="nq-empty">Select a profile in the sidebar.</p>`;
     return;
   }
-  const entry = datasets_by_id.get(profile_row.dataset_id);
-  const fetching = app.profileObservations(entry, profile_row.profile_id);
+  const { entry, rows: fetching } = profile_fetch;
   if (!(await Promise.race([fetching, Promises.delay(250, null)]))) {
     yield app.loadingNote();
   }
@@ -164,20 +181,11 @@ platform_profiles = profile_row
   box.className = "nq-profile";
   // What the profile is, where and when, above the plots of it. The pressure
   // range comes from the observations this cell has fetched anyway.
-  // A loop rather than Math.min(...), which spreads every observation onto
-  // the stack.
-  let pressure = null;
-  for (const { pres } of observations) {
-    if (pres === null || pres === undefined) continue;
-    pressure = pressure
-      ? [Math.min(pressure[0], pres), Math.max(pressure[1], pres)]
-      : [pres, pres];
-  }
   box.appendChild(
     app.profileFacts(profile_row, {
       product: entry.label,
       platformProfiles: platform_profiles,
-      pressure,
+      pressure: app.pressureRange(observations),
       dataModes: catalog.data_modes,
       datasetMode: entry.data_mode,
       variables: catalog.variables,
@@ -459,5 +467,73 @@ platform_profiles = profile_row
   }
   box.appendChild(side);
   return box;
+}
+```
+
+# Values {orientation="rows"}
+
+## Row
+
+```{ojs}
+//| title: Values in level order
+
+// The profile's values with no QC on them: each variable is a line joining
+// its levels in order, so the reader sees what the values do rather than
+// what either source made of them. Two passes merged into one profile show
+// as a line jumping between two curves; a broken sensor or a profile stored
+// upside down shows as a shape no cast has. The marks that judge the whole
+// profile, its group and what put it there, are in the facts above, as on
+// the other pages.
+//
+// The same spinner and the same fetch as Plots, so moving between the two
+// costs nothing.
+{
+  if (profile_row === false) {
+    yield app.loadingNote();
+    return;
+  }
+  if (!profile_row) {
+    yield htl.html`<p class="nq-empty">Select a profile in the sidebar.</p>`;
+    return;
+  }
+  const { entry, rows: fetching } = profile_fetch;
+  if (!(await Promise.race([fetching, Promises.delay(250, null)]))) {
+    yield app.loadingNote();
+  }
+  const observations = await fetching;
+
+  const box = document.createElement("div");
+  box.className = "nq-profile";
+  box.appendChild(
+    app.profileFacts(profile_row, {
+      product: entry.label,
+      platformProfiles: platform_profiles,
+      pressure: app.pressureRange(observations),
+      dataModes: catalog.data_modes,
+      datasetMode: entry.data_mode,
+      variables: catalog.variables,
+      mixedTests: catalog.data_mode?.mixed_tests
+    })
+  );
+  // Which order the line follows, said every time, because it decides what
+  // the line can show. Pressure order turns two interleaved passes into a
+  // zigzag but hides a cast that turns; the stored order shows both.
+  const order = app.levelOrderColumn(observations);
+  box.appendChild(
+    order === "src_observation_no"
+      ? htl.html`<p class="nq-note">Levels joined in the order the input
+          file stored them (<code>src_observation_no</code>).
+          No QC flags are drawn on this page.</p>`
+      : htl.html`<p class="nq-note">Levels joined in pressure order
+          (<code>observation_no</code>, numbered by ctddump
+          after sorting by pressure), so a cast that turns is not shown as
+          one, but passes merged by the sort show as a line jumping between
+          two curves. No QC flags are drawn on this page.</p>`
+  );
+  const plots = document.createElement("div");
+  plots.className = "nq-plots";
+  plots.appendChild(await app.valuesPlot(observations, { variables }));
+  box.appendChild(plots);
+  yield box;
 }
 ```

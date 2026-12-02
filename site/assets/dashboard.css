@@ -644,6 +644,12 @@
   padding: 1rem 0;
 }
 
+/* The Values page draws every variable in one figure, side by side on one
+   pressure axis, so its floor is two plots wide rather than one. */
+.nq-values-plot {
+  min-width: 560px;
+}
+
 /* The QC check table is four narrow columns: name, column, flag, count. Left
    to fill the row it sits in, it would strand the counts at the far edge of
    the page, so it is held to a width the eye can cross. */
