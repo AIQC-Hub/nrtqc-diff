@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The Direction marks section of the Pressure order and upcasts page, and
+  `docs/ANALYSES.md`, say that "A stored down" is a mark against the stored
+  order, not a wrong mark: most such records look like upcasts stored
+  sorted by depth.
+
 ## [0.20.0] - 2026-11-30
 
 ### Added
