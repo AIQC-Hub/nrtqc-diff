@@ -100,17 +100,20 @@ them as "Group":
 | Key | Label | Rule |
 | --- | --- | --- |
 | `land` | On land | A position of the profile is at or above sea level by the bathymetry, whatever its data mode |
+| `mixed` | Merged passes | ctddump's `cast_pass` is `mixed`: two or more passes in one profile, whatever its data mode |
+| `up` | Upcast | ctddump's `cast_pass` is `up`: an upcast kept as a profile of its own, whatever its data mode |
 | `delayed` | Delayed mode | At least one observation is delayed in at least one column |
 | `estimated_delayed` | Estimated delayed mode | No observation is delayed, but the flags of temperature or salinity are estimated to be delayed mode ones (below) |
 | `unknown` | Data mode unknown | None is delayed, but at least one with a value is empty in at least one column, and the flags are not estimated |
 | `nrt` | NRT only | Every observation is `R` or `A` in every configured data mode column, and the flags are not estimated to be delayed mode ones |
 
 The order of the table is the order of the test: land outranks everything,
-the data mode included, as in the Analyses pages, and a delayed value
-decides the profile even when another cell of it is empty. Land and the
-estimate are not data modes the files declare, so a dataset cannot be
-configured as either. The site offers the groups in another order: NRT
-only, Estimated delayed mode, Delayed mode, Data mode unknown, On land.
+the pass marks and the data mode included, as in the Analyses pages, and a
+delayed value decides the profile even when another cell of it is empty.
+Land, the pass marks and the estimate are not data modes the files declare,
+so a dataset cannot be configured as any of them. The site offers the
+groups in another order: NRT only, Estimated delayed mode, Delayed mode,
+Data mode unknown, On land, Merged passes, Upcast.
 
 **On land.** The highest sea floor elevation among the profile's positions
 is at or above 0 m, from `analyses.land.column` (and its sign), or
@@ -120,6 +123,19 @@ station given in whole degrees, a grid cell straddling the shore), so they
 are kept out of the comparisons of the other groups; the Depth page sorts
 them by cause.
 
+**Merged passes and Upcast.** ctddump (0.41 or later) marks each profile
+`down`, `up` or `mixed` in `cast_pass` and keeps them all: a cleanly
+separable upcast becomes a profile of its own (`up`), and a profile holding
+two or more passes that cannot be told apart is kept whole as `mixed`, with
+`mixed_by` naming the tests that found it (`stored`: the stored order goes
+down and up; `repeat`: repeated pressures with different temperatures;
+`zigzag`: two passes interleaved by the sort). Sorting a mixed profile by
+pressure joins its passes, and nrtqclib's density inversion, spike and
+gradient tests then read the joins; an upcast sampled more densely than its
+pressures are stored repeats pressures, which the pressure increasing test
+flags. Both groups are kept out of the comparisons of the data mode groups,
+like land. An input without `cast_pass` has neither group.
+
 **Estimated delayed mode.** A profile the columns call `nrt` or `unknown`
 is published as `estimated_delayed` when the flags of temperature or salinity look
 like an operator's: at least `min_share` (0.6) of the variable's
@@ -127,8 +143,8 @@ observations with a usable input flag (present, and not a missing flag
 value) are flagged by the input and not by nrtqclib, counting only a
 variable with at least `min_observations` (10) such observations. An
 automated test rarely rejects most of a profile; an operator who judges a
-cast bad often rejects all of it. A profile on land is not estimated: it
-is in `land` already. `estimated_from` names the variables, and the rule is
+cast bad often rejects all of it. A profile on land, merged or an upcast is
+not estimated: it is in its own group already. `estimated_from` names the variables, and the rule is
 `data_mode.estimated` in the configuration (`estimated: false` turns it
 off). The Analyses pages apply the same rule per variable.
 
@@ -142,7 +158,8 @@ delayed mode was still touched by an operator. `A` is an automatic adjustment
 and counts as NRT.
 
 **A dataset can be filed whole** under one group by setting `data_mode` on
-its configuration entry, whatever its columns say. The three CORA datasets
+its configuration entry, whatever its columns say; land and the two pass
+groups still come first. The three CORA datasets
 are filed as `delayed`: CORA's `DATA_MODE` is the mode of the original
 observation, not of the reprocessing QC that set CORA's flags, so a CORA
 profile marked `R` throughout still carries delayed mode flags.
@@ -185,14 +202,20 @@ not on its flags alone, and then filed under its group.
     "delayed_column": "delayed",
     "estimated": { "enabled": true, "min_share": 0.6, "min_observations": 10,
                    "groups": ["nrt", "unknown"], "column": "estimated_from" },
-    "land_column": "bathymetry"
+    "land_column": "bathymetry",
+    "cast_pass_column": "cast_pass",
+    "mixed_by_column": "mixed_by",
+    "mixed_tests": { "stored": "stored order", "repeat": "repeated pressures",
+                     "zigzag": "interleaved passes" }
   },
   "data_modes": [
     { "key": "nrt", "label": "NRT only", "description": "..." },
     { "key": "estimated_delayed", "label": "Estimated delayed mode", "description": "..." },
     { "key": "delayed", "label": "Delayed mode", "description": "..." },
     { "key": "unknown", "label": "Data mode unknown", "description": "..." },
-    { "key": "land", "label": "On land", "description": "..." }
+    { "key": "land", "label": "On land", "description": "..." },
+    { "key": "mixed", "label": "Merged passes", "description": "..." },
+    { "key": "up", "label": "Upcast", "description": "..." }
   ],
   "regions": [
     {
@@ -267,8 +290,10 @@ One row per published profile, across every dataset.
 | `profile_id` | str | `platform_code:profile_no`, the site's selection key |
 | `platform_code`, `profile_no` | str, i32 | The original key |
 | `profile_timestamp`, `longitude`, `latitude`, `filename` | varies | Copied when the input carries them |
-| `data_mode` | str | The group: `nrt`, `delayed`, `unknown` or `land`; see "The data mode groups" |
+| `data_mode` | str | The group: `nrt`, `estimated_delayed`, `delayed`, `unknown`, `land`, `mixed` or `up`; see "The data mode groups" |
 | `estimated_from` | str | The variables whose flags put the profile in `estimated_delayed`, comma separated (`psal`, `temp,psal`), or null |
+| `cast_pass` | str | ctddump's pass mark, `down`, `up` or `mixed`; null for an input from ctddump before 0.41 |
+| `mixed_by` | str | For a `mixed` profile, the ctddump tests that found it, `+` joined (`stored+zigzag`); empty otherwise, null before 0.41 |
 | `n_obs` | i64 | Observations in the profile |
 | `n_obs_delayed` | i32 | Observations delayed in at least one data mode column |
 | `n_obs_unknown` | i32 | Observations empty in at least one data mode column whose parameter has a value |

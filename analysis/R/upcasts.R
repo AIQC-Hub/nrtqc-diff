@@ -1,6 +1,6 @@
 # Figures of the Pressure order and upcasts page: how the profiles nrtqclib
-# tested were stored in their source files, what ctddump 0.38 did with the
-# full casts, and how the flags differ by the way a profile was stored.
+# tested were stored in their source files, what ctddump (0.38 on) did with
+# the full casts, and how the flags differ by the way a profile was stored.
 
 source("analysis/R/setup.R")
 message("Pressure order and upcasts")
@@ -14,11 +14,13 @@ order_colours <- c(
   "Stored bottom up" = "#9ec5f0",
   "Stored down and up" = "#cc3355",
   "Merged from several" = "#f0a33a",
-  "Full cast, upcast trimmed" = "#2a78d6",
+  "Full cast in one record, its downcast" = "#2a78d6",
   "Down and up records, downcast in order" = "#1baf7a",
   "Down and up records, downcast out of order" = "#0b6e4f",
+  "Down and up records told apart by the direction mark" = "#8fd4b8",
   "Upcast records only" = "#7d5ba6",
-  "Full cast kept whole" = "#333333"
+  "Full cast kept whole" = "#333333",
+  "Upcast kept apart" = "#b39ddb"
 )
 order_label <- function(key) {
   factor(unname(order_labels[key]), levels = unname(order_labels))

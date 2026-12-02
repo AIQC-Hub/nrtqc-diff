@@ -23,6 +23,12 @@ value, because the per-level data mode variable is a fill there too. That
 says nothing about the profile, so an empty data mode counts only where the
 parameter it describes has a value: ``temp_dm`` describes ``temp``.
 
+Two more groups come from ctddump's pass mark (``cast_pass``, 0.41 or
+later) rather than the data mode: a profile holding two or more passes
+(``mixed``) and an upcast kept as a profile of its own (``up``). Like land,
+they are decided before the data modes, so the comparisons of the data mode
+groups hold downcasts only.
+
 The split is by profile, like the trimming rule, because a profile is what a
 reader opens. A dataset can also be filed whole under one group by its
 configuration, for a product whose input flags come from its own delayed
@@ -91,6 +97,26 @@ LAND: str = "land"
 #: declare, so not one of :data:`DATA_MODES` either.
 ESTIMATED_DELAYED: str = "estimated_delayed"
 
+#: ctddump's per-profile pass mark (0.41 or later), constant within a
+#: profile: ``down``, ``up`` or ``mixed``.
+CAST_PASS_COLUMN: str = "cast_pass"
+#: For a ``mixed`` profile, the ctddump tests that found it, ``+`` joined in
+#: the order ``stored``, ``repeat``, ``zigzag``; empty otherwise.
+MIXED_BY_COLUMN: str = "mixed_by"
+#: Two or more passes in one profile (ctddump's ``mixed``): kept whole, not
+#: repaired. A group the site publishes, decided after land and before the
+#: data modes; the key is ctddump's value.
+MIXED: str = "mixed"
+#: An upcast kept as a profile of its own (ctddump's ``up``). Decided after
+#: :data:`MIXED`, before the data modes.
+UP: str = "up"
+#: ctddump's test names in ``mixed_by``, with the words the site uses.
+MIXED_TESTS: Dict[str, str] = {
+    "stored": "stored order",
+    "repeat": "repeated pressures",
+    "zigzag": "interleaved passes",
+}
+
 
 def _data_mode(key: str) -> Dict[str, str]:
     """:return: The entry of :data:`DATA_MODES` with this key."""
@@ -98,8 +124,9 @@ def _data_mode(key: str) -> Dict[str, str]:
 
 
 #: The groups the site publishes and offers, in that order: NRT, the two
-#: delayed mode groups (estimated, then declared), unknown, then land.
-#: ``catalog.json`` carries them as ``data_modes``.
+#: delayed mode groups (estimated, then declared), unknown, land, then the
+#: two pass groups, merged passes and upcasts. ``catalog.json`` carries them
+#: as ``data_modes``.
 PUBLISHED_GROUPS: List[Dict[str, str]] = [
     _data_mode(NRT),
     {
@@ -122,6 +149,26 @@ PUBLISHED_GROUPS: List[Dict[str, str]] = [
             "Profiles with a position the bathymetry puts at or above sea "
             "level, whatever their data mode: their disagreements are mostly "
             "about the position rather than the tests. See the Depth page."
+        ),
+    },
+    {
+        "key": MIXED,
+        "label": "Merged passes",
+        "description": (
+            "Profiles holding two or more passes, such as a downcast and an "
+            "upcast sorted together by pressure, which ctddump marks and keeps "
+            "whole: the tests see the joins between the passes rather than "
+            "the water. See the Merged passes and upcasts page."
+        ),
+    },
+    {
+        "key": UP,
+        "label": "Upcast",
+        "description": (
+            "Upcasts kept as profiles of their own, mostly glider climbs: an "
+            "upcast is often sampled more densely than its pressures are "
+            "stored, so it repeats pressures. See the Merged passes and "
+            "upcasts page."
         ),
     },
 ]
@@ -250,6 +297,24 @@ def is_estimated(share: pl.Expr, declared: pl.Expr, spec: DataModeSpec) -> pl.Ex
     return declared.is_in(spec.estimated_groups) & (
         share >= spec.estimated_min_share
     ).fill_null(False)
+
+
+def pass_group(cast_pass: pl.Expr) -> pl.Expr:
+    """
+    The pass group of a profile from ctddump's ``cast_pass``: :data:`MIXED`,
+    :data:`UP`, or null for a downcast and for an input without the column
+    (ctddump before 0.41), whose profiles go to their data mode group.
+
+    :param cast_pass: The profile's ``cast_pass``, as text.
+    :return: A ``Utf8`` expression.
+    """
+    return (
+        pl.when(cast_pass == MIXED)
+        .then(pl.lit(MIXED))
+        .when(cast_pass == UP)
+        .then(pl.lit(UP))
+        .otherwise(pl.lit(None, dtype=pl.Utf8))
+    )
 
 
 def sea_floor_elevation(column: str, positive_depth: bool) -> pl.Expr:

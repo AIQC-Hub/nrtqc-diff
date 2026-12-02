@@ -13,9 +13,12 @@ position. [ctddump](https://aiqc-hub.github.io/ctddump/) sorts every
 profile by increasing pressure when it merges the converted files, and a
 sort would interleave the two passes: every pressure would hold one level
 from the way down and one from the way up, and every test that compares a
-level with its neighbours would compare the two passes. Since version 0.38,
-ctddump keeps the downcast, the standard CTD profile, and drops the upcast.
-This page says which profiles that touched, how the profiles nrtqclib
+level with its neighbours would compare the two passes. From version 0.38
+to 0.40, ctddump kept the downcast, the standard CTD profile, and dropped
+the upcast. Since 0.41 it keeps the upcast as a profile of its own instead,
+and marks every profile's passes, so that nothing is lost: the upcasts, and
+the profiles whose passes are still mixed, are on
+[Merged passes and upcasts](analyses-passes.qmd). This page says which profiles that touched, how the profiles nrtqclib
 tested were stored, and how their flags differ by the way they were stored.
 [Data conversion](analyses-conversion.qmd#pressure-order) gives the
 pressure order of every source profile, before cleaning.
@@ -44,12 +47,13 @@ up from it, must each have enough levels and span enough of the record's
 pressure range, and enough decibars, to count. What it finds falls into four
 cases:
 
-- **Full cast, upcast trimmed**: both passes in one record. The levels after
-  the deepest are dropped.
+- **Full cast, upcast trimmed** (since 0.41, **kept apart**): both passes in
+  one record. The levels after the deepest were dropped; since 0.41 they
+  are an upcast profile of their own.
 - **Down and up records, upcast dropped**: a cast split over records of one
   file, platform, time and position, which the merge joins into one
-  profile. The upcast records are dropped whole, and the downcast records
-  kept. A downcast record can itself step back in pressure here and there,
+  profile. The upcast records were dropped whole (since 0.41, kept apart
+  as an upcast profile), and the downcast records kept. A downcast record can itself step back in pressure here and there,
   as a record stored alone can, so these profiles are filed in two:
   downcast in order, and downcast out of order, which the sort still
   reorders.
@@ -63,8 +67,9 @@ cases:
 Anything else is sorted as before: records stored bottom up, small steps
 back from ship heave, a stray level, or a record too short to tell.
 [`droppres`](https://aiqc-hub.github.io/ctddump/commands/droppres.html)
-drops the marked levels after the QC and region filters and before the
-other cleaning steps, so its counts are those of the data that is kept.
+dropped the marked levels after the QC and region filters and before the
+other cleaning steps, and since 0.41 `markpass` keeps them apart at the
+same point, so its counts are those of the data that is kept.
 
 ```{ojs}
 settings = Object.entries(orderRules.upcast_settings ?? {})
@@ -80,15 +85,17 @@ meta && settingRows.length ? table(settingRows, [
 
 ## Full casts by product
 
-The casts `droppres` handled inside each product's region, and how many of
-them nrtqclib tested: the rest were profiles with no value left, or
+The casts `droppres`, or since 0.41 `markpass`, handled inside each
+product's region, and how many of them nrtqclib tested: the rest were profiles with no value left, or
 duplicates of another profile, which the next two steps drop.
 
 ```{ojs}
 casts = meta ? app.loadAnalysisTable("upcast_casts") : null
 steps = meta ? app.loadAnalysisTable("conversion_steps") : null
 stepObs = (id, step) => (steps ?? []).find((r) => r.dataset_id === id && r.step === step)?.n_obs
-castCases = ["one_record", "split_records", "up_only", "kept_whole"]
+// A cast told apart by the direction mark exists from ctddump 0.41 only.
+castCases = ["one_record", "split_records", "split_by_mark", "up_only", "kept_whole"]
+  .filter((c) => c !== "split_by_mark" || (casts ?? []).some((r) => r.case === c && r.n_casts > 0))
 caseLabel = (c) => orderRules.case_labels?.[c] ?? orderLabel(orderRules.cast_orders?.[c] ?? c)
 castRows = casts
   ? [...new Set(casts.map((r) => r.dataset_id))].map((id) => {
@@ -117,8 +124,8 @@ meta && casts ? table(castRows, [
   })),
   { key: "n_kept_unsorted", label: "Downcast out of order", title: "Split casts whose downcast record kept was itself stored out of order, and in brackets those nrtqclib tested", format: (v, r) => v == null ? "" : `${app.formatCount(v)} (${app.formatCount(r.n_tested_kept_unsorted ?? 0)})` },
   { key: "n_tested", label: "Tested", title: "Casts nrtqclib tested, every case", format: (v, r) => `${app.formatCount(v)} of ${app.formatCount(r.n_casts)}` },
-  { key: "n_levels_dropped", label: "Levels dropped", title: "Upcast levels droppres dropped" },
-  { key: "share", label: "Of the region's", title: "Levels dropped, as a share of the observations inside the region before droppres", format: (_, r) => app.formatSmallShare(r.n_levels_dropped, r.n_obs_region) }
+  { key: "n_levels_dropped", label: "Upcast levels", title: "Upcast levels droppres dropped, or markpass kept apart (0.41)" },
+  { key: "share", label: "Of the region's", title: "Upcast levels, as a share of the observations inside the region before droppres", format: (_, r) => app.formatSmallShare(r.n_levels_dropped, r.n_obs_region) }
 ]) : meta ? app.analysesMissing("The upcast reports (ctddump 0.38 or later)") : html``
 ```
 
@@ -168,8 +175,9 @@ What each order means for the tests:
 
 - **Stored in order** and **Stored bottom up**: the sort leaves them as
   stored, or turns them the right way round. Nothing is interleaved.
-- **Full cast, upcast trimmed** and **Down and up records, downcast in
-  order**: what nrtqclib tested is the downcast alone, in the order it was
+- **Full cast in one record, its downcast**, **Down and up records,
+  downcast in order** and **Down and up records told apart by the direction
+  mark**: what nrtqclib tested is the downcast alone, in the order it was
   measured. A downcast trimmed from a record may still step back here and
   there; the reports cannot tell, since its record also held the upcast.
 - **Down and up records, downcast out of order**: the downcast alone, but
@@ -177,6 +185,9 @@ What each order means for the tests:
   stored down and up.
 - **Upcast records only**: a single pass, turned the right way round; like a
   profile stored bottom up.
+- **Upcast kept apart**: the upcast of a full cast, which ctddump 0.41 keeps
+  as a profile of its own. It is in the Upcast group, like the upcast
+  records only, and out of the NRT comparisons below.
 - **Stored down and up**, **Merged from several** and **Full cast kept
   whole**: the sort still interleaves levels stored in another order, so a
   spike, a gradient or a density inversion there may come from the sort
@@ -287,15 +298,15 @@ meta && sweep ? table(
     { key: "n_split_records", label: caseLabel("split_records") },
     { key: "n_up_only", label: caseLabel("up_only") },
     { key: "n_kept_whole", label: caseLabel("kept_whole") },
-    { key: "n_levels_dropped", label: "Levels dropped" }
+    { key: "n_levels_dropped", label: "Upcast levels" }
   ]
 ) : html``
 ```
 
 ## Platforms
 
-The platforms with a full cast inside a product's region, by the levels
-dropped. ctddump's reports list every cast.
+The platforms with a full cast inside a product's region, by the upcast
+levels dropped or kept apart. ctddump's reports list every cast.
 
 ```{ojs}
 castPlatforms = meta ? app.loadAnalysisTable("upcast_platforms") : null
@@ -309,7 +320,7 @@ meta && castPlatforms ? table(
     { key: "n_kept_unsorted", label: "Downcast out of order", title: "Split casts whose downcast record kept was stored out of order", format: (v) => v == null ? "" : app.formatCount(v) },
     { key: "n_up_only", label: caseLabel("up_only") },
     { key: "n_kept_whole", label: caseLabel("kept_whole") },
-    { key: "n_levels_dropped", label: "Levels dropped" },
+    { key: "n_levels_dropped", label: "Upcast levels" },
     { key: "first_date", label: "First", align: "left", format: (v) => v ?? "" },
     { key: "last_date", label: "Last", align: "left", format: (v) => v ?? "" }
   ]
@@ -327,6 +338,12 @@ stored pressures, while many `A` records are stored going down. The counts
 are over whole files, before the region and QC filters, and the Arctic and
 Mediterranean global products read many of the same files, so their counts
 must not be added.
+
+"A stored down" compares the mark with the order the pressures are stored
+in, not with how the instrument moved, so it is not a count of wrong marks.
+On the platforms with the most of them, an `A` record stored going down
+usually follows a `D` record of the same place and depth a few minutes
+earlier: it looks like the upcast of that cast, stored sorted by depth.
 
 ```{ojs}
 marks = meta ? app.loadAnalysisTable("direction_marks") : null
@@ -349,7 +366,7 @@ meta && marks ? table(markRows, [
   { key: "dataset_id", label: "Product", align: "left", format: name },
   { key: "total", label: "Records", title: "Every record of the product's files" },
   ...markKeys.map((k) => ({ key: k, label: markLabel[k], title: k === "none" ? "Records with a fill value, or in a file without DIRECTION" : `Records marked ${k}` })),
-  { key: "a_down", label: "A stored down", title: "Records marked A whose last pressure is deeper than their first", format: (v, r) => countShare(v, r.A) },
+  { key: "a_down", label: "A stored down", title: "Records marked A whose last pressure is deeper than their first: the mark against the stored order, not a wrong mark", format: (v, r) => countShare(v, r.A) },
   { key: "a_up", label: "A stored up", title: "Records marked A whose last pressure is shallower than their first", format: (v, r) => countShare(v, r.A) },
   { key: "d_up", label: "D stored up", title: "Records marked D whose last pressure is shallower than their first", format: (v, r) => countShare(v, r.D) }
 ]) : meta ? app.analysesMissing("The direction reports (ctddump 0.39 or later)") : html``
