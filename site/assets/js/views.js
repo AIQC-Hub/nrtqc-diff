@@ -866,6 +866,9 @@ export function formatPosition(latitude, longitude) {
  * @param {Array<object>} [options.variables] the `variables` array of
  *                 catalog.json, to name the variables a delayed mode
  *                 estimate came from.
+ * @param {object} [options.mixedTests] `data_mode.mixed_tests` of
+ *                 catalog.json, ctddump's test names in words, to say what
+ *                 found a profile's merged passes.
  * @returns {HTMLElement}
  */
 export function profileFacts(profile, options = {}) {
@@ -876,6 +879,7 @@ export function profileFacts(profile, options = {}) {
     dataModes = [],
     datasetMode = null,
     variables = [],
+    mixedTests = {},
   } = options;
   const root = el("dl", "nq-facts");
 
@@ -921,7 +925,8 @@ export function profileFacts(profile, options = {}) {
   // how much has no mode; and for a dataset filed whole by its
   // configuration, that, since its own columns may say otherwise. A profile
   // in estimated delayed mode says which variables' flags put it there,
-  // and one on land what its data mode is, since land outranks it.
+  // one on land what its data mode is, since land outranks it, and one with
+  // merged passes which of ctddump's tests found them.
   if (profile.data_mode) {
     const group = dataModes.find((mode) => mode.key === profile.data_mode);
     const total = formatCount(profile.n_obs);
@@ -932,7 +937,15 @@ export function profileFacts(profile, options = {}) {
       .filter(Boolean)
       .map((name) => (variables.find((v) => v.name === name)?.label ?? name).toLowerCase());
     let note = "";
-    if (profile.data_mode === "land") {
+    const tests = String(profile.mixed_by ?? "")
+      .split("+")
+      .filter(Boolean)
+      .map((name) => mixedTests?.[name] ?? name);
+    if (profile.data_mode === "mixed" && tests.length > 0) {
+      const listed =
+        tests.length > 1 ? `${tests.slice(0, -1).join(", ")} and ${tests.at(-1)}` : tests[0];
+      note = `(found by ${listed})`;
+    } else if (profile.data_mode === "land") {
       const declared = datasetMode
         ? `${dataModes.find((mode) => mode.key === datasetMode)?.label ?? datasetMode} for the whole product`
         : delayed > 0

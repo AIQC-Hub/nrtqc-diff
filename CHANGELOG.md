@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Merged passes and Upcast groups** (`data_format` 6): ctddump 0.41's
+  pass mark files a profile holding two or more passes (`cast_pass`
+  `mixed`) as "Merged passes" and an upcast kept as a profile of its own
+  (`up`) as "Upcast", after land and before the data mode groups, so the
+  other groups compare downcasts only. `profiles.parquet` gains `cast_pass`
+  and `mixed_by`, the catalog's `data_mode` gains `cast_pass_column`,
+  `mixed_by_column` and `mixed_tests`, and the profile facts say which
+  tests found a profile's merged passes. An input from ctddump before 0.41
+  has neither group.
+
 ## [0.20.0] - 2026-11-30
 
 ### Added
