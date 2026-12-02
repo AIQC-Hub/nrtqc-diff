@@ -23,15 +23,19 @@ import polars as pl
 
 from nrtqc_diff.config import REQUIRED_COLUMNS, BuildConfig, DatasetSpec, VariableSpec
 from nrtqc_diff.data_mode import (
+    CAST_PASS_COLUMN,
     DELAYED_COLUMN,
     ESTIMATED_DELAYED,
     LAND,
+    MIXED_BY_COLUMN,
+    MIXED_TESTS,
     PUBLISHED_GROUPS,
     input_only_share,
     is_delayed,
     is_estimated,
     is_unknown,
     land_rule,
+    pass_group,
     profile_data_mode,
     sea_floor_elevation,
 )
@@ -54,7 +58,7 @@ from nrtqc_diff.flags import (
 #: columns, file names or catalog fields, and a deploy carrying data from
 #: before that change stops instead of rendering a site against files that no
 #: longer match. `scripts/data_release.py` is what compares the two.
-DATA_FORMAT: int = 5
+DATA_FORMAT: int = 6
 
 #: The published profile column naming the variables whose flags put the
 #: profile in estimated delayed mode, comma separated, or null.
@@ -247,14 +251,15 @@ def _profile_summary(
 
     A profile with a position on land (:func:`~nrtqc_diff.data_mode.land_rule`)
     is filed under ``land`` first, whatever its data mode, as in the
-    analyses. Otherwise the group is the data mode columns'
-    (:func:`profile_data_mode`), unless the flags of temperature or salinity
-    are estimated to be delayed mode ones
+    analyses. Then a profile ctddump marks as holding several passes, then
+    an upcast (:func:`~nrtqc_diff.data_mode.pass_group`, from
+    ``cast_pass`` when the input has it). Otherwise the group is the data
+    mode columns' (:func:`profile_data_mode`), unless the flags of
+    temperature or salinity are estimated to be delayed mode ones
     (:func:`~nrtqc_diff.data_mode.is_estimated`): then the profile is
     estimated delayed mode, a group of its own, and :data:`ESTIMATED_COLUMN`
-    names the variables. A
-    dataset filed whole by its configuration stays as configured, land
-    apart.
+    names the variables. A dataset filed whole by its configuration stays
+    as configured, land and the two pass groups apart.
     The result is one row per profile, so collecting it is safe however large
     the input was.
 
@@ -303,6 +308,14 @@ def _profile_summary(
         on_land = (pl.col("_elevation") >= 0).fill_null(False)
     else:
         on_land = pl.lit(False)
+    # Taken as stored and cast after collecting: a cast ahead of first()
+    # inside the aggregation makes polars materialise every group.
+    if CAST_PASS_COLUMN in names:
+        aggregations += [pl.col(CAST_PASS_COLUMN).first()]
+        if MIXED_BY_COLUMN in names:
+            aggregations += [pl.col(MIXED_BY_COLUMN).first()]
+    passes = pass_group(pl.col(CAST_PASS_COLUMN))
+    apart = on_land | passes.is_not_null()
 
     declared = profile_data_mode(
         pl.col("n_obs_delayed"), pl.col("n_obs_unknown"), spec.data_mode
@@ -313,7 +326,7 @@ def _profile_summary(
         estimated = pl.concat_str(
             [
                 pl.when(
-                    ~on_land
+                    ~apart
                     & is_estimated(
                         input_only_share(v.name, config.data_mode),
                         declared,
@@ -330,15 +343,38 @@ def _profile_summary(
         scan.group_by(PROFILE_KEYS)
         .agg(aggregations)
         .collect(engine="streaming")
+        .pipe(_with_pass_columns)
         .with_columns(estimated.alias(ESTIMATED_COLUMN))
         .with_columns(
             pl.when(on_land)
             .then(pl.lit(LAND))
+            .when(passes.is_not_null())
+            .then(passes)
             .when(pl.col(ESTIMATED_COLUMN).is_not_null())
             .then(pl.lit(ESTIMATED_DELAYED))
             .otherwise(declared)
             .alias("data_mode")
         )
+    )
+
+
+def _with_pass_columns(profiles: pl.DataFrame) -> pl.DataFrame:
+    """
+    ``cast_pass`` and ``mixed_by`` as text, null for an input without them
+    (ctddump before 0.41), so the published schema is the same either way.
+
+    :param profiles: The collected per-profile frame.
+    :return: The frame with both columns.
+    """
+    return profiles.with_columns(
+        [
+            (
+                pl.col(name).cast(pl.Utf8)
+                if name in profiles.columns
+                else pl.lit(None, dtype=pl.Utf8)
+            ).alias(name)
+            for name in (CAST_PASS_COLUMN, MIXED_BY_COLUMN)
+        ]
     )
 
 
@@ -474,6 +510,9 @@ def _profile_frame(
     ``n_obs_delayed`` and ``n_obs_unknown`` how many of its observations are
     delayed and have no data mode. The two counts are what the data mode
     columns say even for a dataset filed whole under one group.
+    ``cast_pass`` and ``mixed_by`` are ctddump's pass mark and, for a
+    profile with several passes, the tests that found them (null before
+    ctddump 0.41).
 
     :param kept: The rows of :func:`_profile_summary` the trimming rule keeps.
     :param spec: The dataset being built.
@@ -508,7 +547,7 @@ def _profile_frame(
             ["dataset_id", "region", "product", "profile_id"]
             + PROFILE_KEYS
             + present
-            + ["data_mode", ESTIMATED_COLUMN]
+            + ["data_mode", ESTIMATED_COLUMN, CAST_PASS_COLUMN, MIXED_BY_COLUMN]
             + ["n_obs", "n_obs_delayed", "n_obs_unknown", "n_disagree"]
             + [
                 column
@@ -592,6 +631,9 @@ def _catalog(config: BuildConfig, entries: List[Dict[str, Any]]) -> Dict[str, An
                 "column": ESTIMATED_COLUMN,
             },
             "land_column": land_rule(config)[0],
+            "cast_pass_column": CAST_PASS_COLUMN,
+            "mixed_by_column": MIXED_BY_COLUMN,
+            "mixed_tests": MIXED_TESTS,
         },
         "data_modes": PUBLISHED_GROUPS,
         "regions": regions,

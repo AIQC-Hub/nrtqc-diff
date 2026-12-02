@@ -17,8 +17,10 @@ from nrtqc_diff.data_mode import (
     DELAYED,
     ESTIMATED_DELAYED,
     LAND,
+    MIXED,
     NRT,
     UNKNOWN,
+    UP,
 )
 from nrtqc_diff.flags import (
     AGREE_BAD,
@@ -441,6 +443,56 @@ class TestDataMode:
         assert modes.pop("AGREE") == LAND
         assert set(modes.values()) == {DELAYED}
 
+    def test_pass_marks_are_groups_after_land(self, tmp_path, nrt_qc_frame):
+        """ctddump's cast_pass files merged passes, then upcasts, before the
+        data mode, after land; a downcast keeps its data mode group."""
+        passes = {"AGREE": "mixed", "CALC": "up", "INPUT": "mixed", "MISSING": "up"}
+        frame = nrt_qc_frame.with_columns(
+            pl.col("platform_code")
+            .replace_strict(passes, default="down")
+            .alias("cast_pass"),
+            pl.when(pl.col("platform_code").is_in(["AGREE", "INPUT"]))
+            .then(pl.lit("stored+zigzag"))
+            .otherwise(pl.lit(""))
+            .alias("mixed_by"),
+            pl.when(pl.col("platform_code") == "INPUT")
+            .then(1.0)
+            .otherwise(-30.0)
+            .alias("bathymetry"),
+        )
+        catalog = build_site_data(_single_dataset_config(tmp_path, frame))
+        profiles = pl.read_parquet(tmp_path / "out" / "profiles.parquet")
+        modes = dict(zip(profiles["platform_code"], profiles["data_mode"]))
+        # INPUT is mixed but on land, and land comes first. CALC holds a
+        # delayed pressure, but the pass mark outranks the data mode.
+        assert modes == {
+            "AGREE": MIXED,
+            "CALC": UP,
+            "INPUT": LAND,
+            "MISSING": UP,
+            "NOFLAG": NRT,
+        }
+        row = profiles.filter(pl.col("platform_code") == "AGREE")
+        assert row["cast_pass"].item() == "mixed"
+        assert row["mixed_by"].item() == "stored+zigzag"
+        entry = catalog["regions"][0]["products"][0]["datasets"][0]
+        assert entry["modes"][MIXED]["n_profiles"] == 1
+        assert entry["modes"][UP]["n_profiles"] == 2
+        keys = [mode["key"] for mode in catalog["data_modes"]]
+        assert keys[-3:] == [LAND, MIXED, UP]
+        assert catalog["data_mode"]["mixed_tests"]["zigzag"] == "interleaved passes"
+
+    def test_an_input_without_pass_marks_has_no_pass_groups(
+        self, tmp_path, nrt_qc_frame
+    ):
+        catalog = build_site_data(_single_dataset_config(tmp_path, nrt_qc_frame))
+        profiles = pl.read_parquet(tmp_path / "out" / "profiles.parquet")
+        assert profiles["cast_pass"].null_count() == profiles.height
+        assert profiles["mixed_by"].null_count() == profiles.height
+        assert not profiles["data_mode"].is_in([MIXED, UP]).any()
+        modes = catalog["regions"][0]["products"][0]["datasets"][0]["modes"]
+        assert modes[MIXED]["n_profiles_total"] == 0
+
     def test_the_estimate_can_be_turned_off(self, tmp_path, nrt_qc_frame):
         frame = nrt_qc_frame.with_columns(
             pl.when(pl.col("platform_code") == "INPUT")
@@ -503,6 +555,8 @@ class TestDataMode:
             DELAYED,
             UNKNOWN,
             LAND,
+            MIXED,
+            UP,
         ]
         assert catalog["data_mode"]["columns"] == ["temp_dm", "pres_dm"]
         assert catalog["data_mode"]["delayed_values"] == ["D"]

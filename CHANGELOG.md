@@ -7,8 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Merged passes and Upcast groups** (`data_format` 6): ctddump 0.41's
+  pass mark files a profile holding two or more passes (`cast_pass`
+  `mixed`) as "Merged passes" and an upcast kept as a profile of its own
+  (`up`) as "Upcast", after land and before the data mode groups, so the
+  other groups compare downcasts only. `profiles.parquet` gains `cast_pass`
+  and `mixed_by`, the catalog's `data_mode` gains `cast_pass_column`,
+  `mixed_by_column` and `mixed_tests`, and the profile facts say which
+  tests found a profile's merged passes. An input from ctddump before 0.41
+  has neither group.
+- **The same groups in the Analyses** (`analyses_format` 17): `mixed` and
+  `up` after `land` in every table's groups, so the item comparisons over
+  `nrt` profiles hold downcasts only. ctddump 0.41's reports are read:
+  `conversion_steps` gains `markpass` in place of `droppres`, and the cast
+  lists come from `clean/markpass/<stem>.casts.*.tsv`. A cast split by the
+  direction mark is a new case and order, `split_by_mark`, and an upcast
+  kept apart a new order, `upcast_apart` (`n_split_by_mark`,
+  `n_upcast_apart` in `conversion_pressure_order`).
+- **Merged passes and upcasts**, a new Analyses page: how many profiles
+  ctddump marks per product, test and platform, what its tests measured,
+  how nrtqclib's flags fall on merged passes and upcasts against
+  downcasts, the NRT comparison with and without them, and each climb
+  against its own dive. New tables `passes_profiles`, `passes_platforms`,
+  `passes_status`, `passes_items`, `passes_settings` and `passes_measures`,
+  `rules.passes` in `meta.json`, and the figures `passes_tests` and
+  `passes_pairs`.
+
 ### Changed
 
+- The cast list and the pressure order list are matched to the profile
+  that is not an upcast: a downcast and the upcast ctddump 0.41 keeps apart
+  share file, time and position. The Pressure order and upcasts page says
+  what 0.41 does instead of dropping, and its "Levels dropped" columns are
+  "Upcast levels".
 - The Direction marks section of the Pressure order and upcasts page, and
   `docs/ANALYSES.md`, say that "A stored down" is a mark against the stored
   order, not a wrong mark: most such records look like upcasts stored

@@ -137,12 +137,14 @@ check_label <- function(item) {
 # dashboard say the same thing in the same colour. The rest are slots of a
 # categorical palette checked for colour vision deficiency: products take
 # three slots that stay apart in every pairing (they share scatter plots),
-# and the analysis groups take four plus a neutral grey for "unknown".
+# and the analysis groups take six plus a neutral grey for "unknown".
 
 product_colours <- setNames(c("#2a78d6", "#eb6834", "#1baf7a"), product_levels[1:3])
 
 group_colours <- c(
   "On land" = "#008300",
+  "Merged passes" = "#cc3355",
+  "Upcast" = "#7d5ba6",
   "Contains delayed mode" = "#6250d6",
   "Estimated delayed mode" = "#eb6834",
   "Data mode unknown" = "#9a9a9a",

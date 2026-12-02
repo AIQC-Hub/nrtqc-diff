@@ -180,7 +180,8 @@ platform_profiles = profile_row
       pressure,
       dataModes: catalog.data_modes,
       datasetMode: entry.data_mode,
-      variables: catalog.variables
+      variables: catalog.variables,
+      mixedTests: catalog.data_mode?.mixed_tests
     })
   );
   // The colour key rides at the top of this panel, above the markers it
@@ -345,7 +346,8 @@ platform_profiles = profile_row
       pressure: await app.profilePressureRange(entry, profile_row.profile_id),
       dataModes: catalog.data_modes,
       datasetMode: entry.data_mode,
-      variables: catalog.variables
+      variables: catalog.variables,
+      mixedTests: catalog.data_mode?.mixed_tests
     })
   );
   const row = document.createElement("div");
