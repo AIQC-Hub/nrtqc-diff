@@ -444,6 +444,15 @@ files, before the region and QC filters. Products that read the same files
 count the same records, so their rows must not be added: the Arctic and
 Mediterranean NRT global products share many platforms.
 
+`stored` is the order the pressures are stored in, not the way the
+instrument moved, so a mark that disagrees with it (`A` stored `down`, say)
+is not necessarily a wrong mark. On several Mediterranean platforms (FMCY,
+FNCM, FABB and others) most `A` records stored going down follow a `D`
+record of the same place and depth a few minutes earlier, and look like
+upcasts the producer stored sorted by depth. Some are from years whose files
+have depth but no `PRES`, where ctddump takes the pressure from depth, so a
+check that reads `PRES` alone misses them.
+
 ### Records and profiles
 
 ctddump converts each source file to parquet keeping every record (one
