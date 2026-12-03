@@ -129,12 +129,27 @@ separable upcast becomes a profile of its own (`up`), and a profile holding
 two or more passes that cannot be told apart is kept whole as `mixed`, with
 `mixed_by` naming the tests that found it (`stored`: the stored order goes
 down and up; `repeat`: repeated pressures with different temperatures;
-`zigzag`: two passes interleaved by the sort). Sorting a mixed profile by
+`zigzag`: two passes interleaved by the sort; and since 0.42 `branches`:
+two smooth branches however the passes interleave, and `dense`: several
+passes binned together, far denser than the platform's own casts). Sorting
+a mixed profile by
 pressure joins its passes, and nrtqclib's density inversion, spike and
 gradient tests then read the joins; an upcast sampled more densely than its
 pressures are stored repeats pressures, which the pressure increasing test
 flags. Both groups are kept out of the comparisons of the data mode groups,
 like land. An input without `cast_pass` has neither group.
+
+**Pass errors and warnings.** ctddump 0.42 also says whether the file's
+`DIRECTION` marks describe a profile's passes, in `pass_severity` and
+`pass_reason`. Every `mixed` profile is an `error`, with the reason how the
+file fails to describe it: `no_variable` (no `DIRECTION` variable, which is
+the case for every file of five of the eight products), `fill`, `unknown`
+(`U`), `one_mark` (one `A` or `D` for several passes) or `several_marks`
+(records with different marks joined). A `down` or `up` profile can get a
+`warning`: `several_marks`, `against_order` (a downcast marked `A`, an
+upcast marked `D`) or `up_unmarked` (an upcast kept apart with no `A` or
+`D`). They are published as ctddump writes them and do not change the
+group: they describe the profile, which the groups already set apart.
 
 **Estimated delayed mode.** A profile the columns call `nrt` or `unknown`
 is published as `estimated_delayed` when the flags of temperature or salinity look
@@ -206,7 +221,11 @@ not on its flags alone, and then filed under its group.
     "cast_pass_column": "cast_pass",
     "mixed_by_column": "mixed_by",
     "mixed_tests": { "stored": "stored order", "repeat": "repeated pressures",
-                     "zigzag": "interleaved passes" }
+                     "zigzag": "interleaved passes", "branches": "two branches",
+                     "dense": "dense passes" },
+    "pass_severity_column": "pass_severity",
+    "pass_reason_column": "pass_reason",
+    "pass_reasons": { "no_variable": "the file has no direction variable", "...": "..." }
   },
   "data_modes": [
     { "key": "nrt", "label": "NRT only", "description": "..." },
@@ -294,6 +313,8 @@ One row per published profile, across every dataset.
 | `estimated_from` | str | The variables whose flags put the profile in `estimated_delayed`, comma separated (`psal`, `temp,psal`), or null |
 | `cast_pass` | str | ctddump's pass mark, `down`, `up` or `mixed`; null for an input from ctddump before 0.41 |
 | `mixed_by` | str | For a `mixed` profile, the ctddump tests that found it, `+` joined (`stored+zigzag`); empty otherwise, null before 0.41 |
+| `pass_severity` | str | ctddump's `error` or `warning` on whether the file describes the profile's passes; null with neither, and before 0.42 |
+| `pass_reason` | str | Its reasons, ctddump's codes `+` joined (`unknown+several_marks`); null with no severity |
 | `n_obs` | i64 | Observations in the profile |
 | `n_obs_delayed` | i32 | Observations delayed in at least one data mode column |
 | `n_obs_unknown` | i32 | Observations empty in at least one data mode column whose parameter has a value |
@@ -319,6 +340,7 @@ One row per published observation.
 | `{variable}_status` | str | The agreement category |
 | `temp_dm`, `psal_dm`, `pres_dm` | str | The configured data mode columns, as the input had them |
 | `delayed` | bool | Whether any of them holds a delayed value |
+| `src_profile_no`, `src_observation_no` | i32 | The record in the source file and the level's place in it, as the file stores it (ctddump 0.42 on); null before |
 | `qc_{item}`, `{variable}_qc_{item}` | i32 | Every per-item flag column found in the input |
 
 The item columns are copied through rather than being selected by name, so a

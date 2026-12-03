@@ -228,12 +228,14 @@ name or columns.
 | `upcast_settings` | dataset, setting of the upcast check | the counts of `markpres`'s summary over whole files at the defaults and with one setting changed at a time (`convert/upcast/sweep/<setting>/<stem>.summary.tsv`): `setting`, `changed` (`default`, `levels`, `rise` or `dbar`), the three settings and the counts of casts, records and levels |
 | `upcast_platforms` | dataset, platform with a full cast | `droppres`'s or `markpass`'s counts per platform in the cleaned data (`clean/droppres/<stem>.platforms.tsv`, or `clean/markpass/<stem>.casts.platforms.tsv`), with its first and last cast, and its split casts whose downcast kept was stored out of order (`n_kept_unsorted`; empty without split casts) |
 | `passes_profiles` | dataset, `cast_pass`, `mixed_by` | ctddump 0.41's pass marks on the profiles nrtqclib tested (see [Merged passes and upcasts](#merged-passes-and-upcasts)): `n_profiles`, `n_obs`, `n_platforms`. Every group, CORA and land included |
-| `passes_platforms` | dataset, platform with an upcast or a mixed profile | `n_profiles` (all of the platform's), `n_up`, `n_mixed`, and the mixed ones per test (`n_stored`, `n_repeat`, `n_zigzag`), with the first and last date of the marked ones |
+| `passes_platforms` | dataset, platform with an upcast or a mixed profile | `n_profiles` (all of the platform's), `n_up`, `n_mixed`, the mixed ones per test (`n_stored`, `n_repeat`, `n_zigzag`, `n_branches`, `n_dense`), ctddump 0.42's `n_error` and `n_warning`, with the first and last date of the marked ones |
+| `passes_severity` | dataset, `pass_severity`, `cast_pass`, `pass_reason` | ctddump 0.42's errors and warnings on the profiles nrtqclib tested, by reason as written (see [Pass errors and warnings](#pass-errors-and-warnings)): `n_profiles`, `n_obs`, `n_platforms` |
 | `passes_status` | dataset, `data_mode` (declared: `nrt`, `delayed`, `unknown`), `cast_pass`, `paired`, variable | Levels at sea with a value (`n_obs`) and per agreement category (`n_{status}`). `paired`: the profile is one of a climb and its own dive. Land profiles are left out |
 | `passes_items` | the same, and nrtqclib item | Levels with a value the item fails (`n_flagged`, flag above 1) and those of them the input does not flag bad (`n_flagged_only`); a profile-wide item (`pressure_increasing`) is counted under each variable |
-| `passes_settings` | dataset | `markpass`'s settings and counts in the cleaned data (`clean/markpass/<stem>.summary.tsv`): `upcast`, `repeat_*`, `zigzag_*`, `n_profiles`, `n_down`, `n_up`, `n_mixed`, `n_stored`, `n_repeat`, `n_zigzag`, `n_platforms` |
+| `passes_settings` | dataset | `markpass`'s settings and counts in the cleaned data (`clean/markpass/<stem>.summary.tsv`): `upcast`, `repeat_*`, `zigzag_*`, `branches_*`, `dense_*`, `n_profiles`, `n_down`, `n_up`, `n_mixed`, `n_stored`, `n_repeat`, `n_zigzag`, `n_branches`, `n_dense`, `n_platforms`, `n_error`, `n_warning` |
 | `passes_measures` | dataset, `cast_pass`, `found`, variable, `measure`, `bin_lo` | What `markpass`'s tests measured on every `up` and `mixed` profile it lists (`clean/markpass/<stem>.profiles.tsv`, before `dropna` and `dedup`), binned (`rules.passes.measure_bins`): `zigzag_run` (the longest run, levels) and `zigzag_smoothness` (of runs of four or more) per variable, `repeat_share` (repeated levels over levels with a temperature). `found`: the test is in the profile's `mixed_by`. `n_profiles` |
-| `direction_marks` | dataset, platform, `direction` (`A`, `D`, `U`, `none`), `stored` (`down`, `up`, `flat`, `no_pres`), `class` (`full`, `down`, `up`, `neither`, `no_pres`) | ctddump 0.39's records by their `DIRECTION` mark (`convert/upcast/<stem>.direction.tsv`): `n_records` (see [Direction marks](#direction-marks)). Whole files, before the region and QC filters |
+| `direction_files` | dataset | ctddump 0.42's source files with and without a `DIRECTION` variable (`convert/upcast/<stem>.direction_files.tsv`): `n_files`, `n_files_with`, `n_files_without`, and their records by mark, `n_records`, `n_a`, `n_d`, `n_u`, `n_fill`, `n_none`. Whole files, before the region and QC filters |
+| `direction_marks` | dataset, platform, `direction` (`A`, `D`, `U`, `fill`, `none`), `stored` (`down`, `up`, `flat`, `no_pres`), `class` (`full`, `down`, `up`, `neither`, `no_pres`) | ctddump 0.39's records by their `DIRECTION` mark (`convert/upcast/<stem>.direction.tsv`): `n_records` (see [Direction marks](#direction-marks)). Whole files, before the region and QC filters |
 | `conversion_records` | dataset | why `checkpres` counts more profiles than `convert` (see [Records and profiles](#records-and-profiles)): source files and their records from the header (`n_files`, `n_records`), records checked and without pressure from `checkpres` (`n_checked`, `n_no_pres`), profiles after the merge (`n_converted`), the records the merge joined to another (`n_merged_records`, checked less converted) and records neither checked nor without pressure (`n_unchecked`) |
 | `conversion_dates` | dataset | the dates each product covers either side of `convert`, which records none (see [Product dates](#product-dates)): the source files and those dated from the header (`n_files`, `n_files_dated`), how they are dated (`date_source`: `time_coverage_start`, `file_name` or both), the first date declared and, when every file is a daily file dated by its name, the last (`declared_first`, `declared_last`), and the first and last profile inside the region before `dedup` (`region_first`, `region_last`), as ISO dates |
 | `conversion_dropqc` | dataset | the profiles ctddump's `dropqc` dropped (time or position flag neither good nor missing), from the platform reports before and after it, and where they were as far as the reports tell: `n_moving` on a platform that moved, so unplaced; on a fixed platform (one point before the step) the batch stamped there, `n_sea` or `n_land`, the land ones by cause as on the Depth page; `n_not_stamped` on a fixed platform the batch holds nowhere at that point. seastamp runs after `dropqc`, so a dropped profile has no stamp of its own |
@@ -469,6 +471,20 @@ merging a profile with itself, 98% of self-merges whose passes differ by
 outputs, the reference implementation of `repeat` and `zigzag` agrees with
 `mixed_by` on every profile, except the glider climbs `repeat` is not run on.
 
+That merge test built only even merges, and real merges it missed (uneven
+passes, several passes binned together, even ones too short for a run of
+10) stayed `down`. ctddump 0.42 adds two tests, neither run on `up`
+profiles: `branches` (in windows of 40 levels, levels split into an upper
+and a lower branch about a line fitted to 7 levels, the branches at least
+0.02 and twice the data's resolution apart, each within 0.1 of that
+separation, with at least 45% of the steps changing branch) and `dense`
+(at least 40 distinct pressures, at least 1.5 times the platform's median
+density in distinct pressures per dbar, on irregular steps). They were
+judged on 234 profiles plotted and labelled by eye in this repository's
+session (20 of the 22 clear merges marked, none of the clean references,
+7 of 179 single casts) and on merges at 1:1 to 1:3 ratios and of 3 to 5
+passes; ctddump's `docs/report_back_missed_merges.md` has the details.
+
 The analyses file `mixed`, then `up`, after `land` ([The groups](#the-groups)).
 The page's tables count them (`passes_profiles`, `passes_platforms`), read
 `markpass`'s settings and measures (`passes_settings`, `passes_measures`),
@@ -478,6 +494,17 @@ profile (`passes_status`, `passes_items`). A climb is paired with its own
 dive when exactly one `down` profile shares its dataset, platform,
 `profile_timestamp` and position, and that downcast has no other climb.
 
+### Pass errors and warnings
+
+ctddump 0.42 says on every profile whether the file's `DIRECTION` marks
+describe its passes (`pass_severity`, `pass_reason`; the codes are in
+`docs/DATA_MODEL.md` and in `meta.json` as `rules.passes.reasons`). Every
+`mixed` profile is an error. `passes_severity` counts them by reason as
+written, over the profiles nrtqclib tested, so a profile counts once; the
+platforms table adds `n_error` and `n_warning`. Five products have no
+`DIRECTION` variable in any file, which `direction_files` shows once per
+product, and every merged profile there is an error for that reason.
+
 ### Direction marks
 
 The in situ format marks each record `A` (ascending), `D` (descending) or
@@ -486,8 +513,10 @@ counts every record of a product's files by mark, by how it is stored (its
 last pressure deeper than its first, `down`; shallower, `up`; equal or a
 single level, `flat`; or `no_pres`) and by `markpres`'s class at the run's
 settings (`full`, a downcast and an upcast in one record; `down`; `up`;
-`neither`; `no_pres`), in `convert/upcast/<stem>.direction.tsv`. A missing
-mark (a fill value, or a file without the variable) is `none`.
+`neither`; `no_pres`), in `convert/upcast/<stem>.direction.tsv`. Since
+0.42 a fill value is `fill` and a file without the variable `none`; before,
+both were empty, read as `none`. `direction_files` counts the files with
+and without the variable.
 `direction_marks` keeps those counts per platform. They are over whole
 files, before the region and QC filters. Products that read the same files
 count the same records, so their rows must not be added: the Arctic and

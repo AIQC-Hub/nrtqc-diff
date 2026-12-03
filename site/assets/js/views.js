@@ -869,6 +869,9 @@ export function formatPosition(latitude, longitude) {
  * @param {object} [options.mixedTests] `data_mode.mixed_tests` of
  *                 catalog.json, ctddump's test names in words, to say what
  *                 found a profile's merged passes.
+ * @param {object} [options.passReasons] `data_mode.pass_reasons` of
+ *                 catalog.json, ctddump's reason codes in words, to say why
+ *                 it calls the profile's passes an error or a warning.
  * @returns {HTMLElement}
  */
 export function profileFacts(profile, options = {}) {
@@ -880,6 +883,7 @@ export function profileFacts(profile, options = {}) {
     datasetMode = null,
     variables = [],
     mixedTests = {},
+    passReasons = {},
   } = options;
   const root = el("dl", "nq-facts");
 
@@ -966,6 +970,28 @@ export function profileFacts(profile, options = {}) {
       note = `(${formatCount(unknown)} of ${total} observations with no data mode)`;
     }
     fact("Group", group?.label ?? profile.data_mode, note, group?.description);
+  }
+  // ctddump's judgement of whether the file describes the profile's passes:
+  // every merged profile is an error, and the reason says how the file's
+  // direction marks fail it, the worst being no direction variable at all.
+  // Beside the group, because the group says what the profile is and this
+  // says whether a user of the file could have known.
+  if (profile.pass_severity) {
+    const reasons = String(profile.pass_reason ?? "")
+      .split("+")
+      .filter(Boolean)
+      .map((code) => passReasons?.[code] ?? code);
+    const listed =
+      reasons.length > 1
+        ? `${reasons.slice(0, -1).join(", ")} and ${reasons.at(-1)}`
+        : reasons[0] ?? "";
+    fact(
+      profile.pass_severity === "error" ? "Pass error" : "Pass warning",
+      listed,
+      "",
+      "ctddump's judgement of whether the file's direction marks describe the profile's passes"
+    );
+    root.lastChild?.classList.add(`is-${profile.pass_severity}`);
   }
   fact("File", profile.filename, "", "The input file the profile was read from");
   return root;

@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-03
+
+### Added
+
+- **Pass errors and warnings** (`data_format` 7): ctddump 0.42's
+  `pass_severity` and `pass_reason` are published with each profile and
+  shown in the profile facts on every page of the dashboard, in words from
+  the catalog's new `pass_reasons`: every merged profile is an error, with
+  the reason the file's `DIRECTION` marks fail to describe its passes (for
+  five of the eight products, no such variable at all), and a downcast or
+  upcast whose marks are wrong or missing gets a warning.
+- **The stored order on the Values page:** the observation files carry
+  ctddump 0.42's `src_profile_no` and `src_observation_no`, so the Values
+  page joins the levels in the order the source file stores them, record
+  by record with a break between records, instead of pressure order.
+- **The same on the Analyses** (`analyses_format` 18): the Merged passes
+  and upcasts page describes ctddump 0.42's two new tests, `branches` and
+  `dense`, counts them per product and platform, and gains a section on
+  the passes the files do not describe, with `passes_severity` (errors and
+  warnings by reason) and `direction_files` (the source files with and
+  without a `DIRECTION` variable). `passes_platforms` gains `n_branches`,
+  `n_dense`, `n_error` and `n_warning`, and `passes_settings` the new
+  tests' settings and counts. `direction_marks` tells a fill value
+  (`fill`) from a file without the variable (`none`).
+
+### Changed
+
+- The batch's provenance is ctddump 0.42.0 (10.5281/zenodo.24760089), with
+  seastamp 0.19.1 and nrtqclib 0.1.7 as before.
+
 ## [0.22.0] - 2026-12-02
 
 ### Added

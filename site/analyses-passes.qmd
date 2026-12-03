@@ -37,7 +37,10 @@ byDataset = (a, b) => app.datasetOrder(meta, a.dataset_id) - app.datasetOrder(me
 table = app.analysisTable
 rules = meta?.rules?.passes ?? {}
 passLabel = ({ down: "Downcast", up: "Upcast", mixed: "Merged passes" })
-testLabel = ({ stored: "Stored order", repeat: "Repeated pressures", zigzag: "Interleaved passes" })
+testLabel = ({ stored: "Stored order", repeat: "Repeated pressures", zigzag: "Interleaved passes", branches: "Two branches", dense: "Dense passes" })
+tests = Object.keys(testLabel)
+reasonLabel = (code) => rules?.reasons?.[code] ?? code
+reasons = (v) => (v ? String(v).split("+").map(reasonLabel).join("; ") : "")
 combination = (v) => (v ? String(v).split("+").map((t) => testLabel[t] ?? t).join(" + ") : "")
 variableLabel = (v) => meta?.variables?.find((x) => x.name === v)?.label ?? v
 permille = (n, d) => (d > 0 ? `${(1000 * n / d).toFixed(n > 0 && 1000 * n / d < 1 ? 2 : 1)}` : "")
@@ -49,10 +52,11 @@ meta === null ? app.analysesMissing() : html``
 
 ## How ctddump finds merged passes
 
-ctddump's `markpass` runs three tests on each profile, after the QC and
-region filters and before the other cleaning steps. A profile is `mixed`
-when any of them finds two or more passes; `mixed_by` names the ones that
-did.
+ctddump's `markpass` runs five tests on each profile, after the QC and
+region filters and before the other cleaning steps: the first three since
+version 0.41, the last two since 0.42. A profile is `mixed` when any of them
+finds two or more passes; `mixed_by` names the ones that did. The last two
+do not run on an upcast kept apart, which is one stored pass.
 
 - **Stored order.** In the order the source file stores it, the pressure
   turns back by at least half the record's range, or 5 dbar, and each stretch
@@ -74,6 +78,22 @@ did.
   on merges built from real profiles, where the answer is known: they
   rarely mark a single profile and find nearly every merge whose passes
   differ by a few times the offset.
+- **Two branches.** After the sort, temperature or salinity lies on an upper
+  and a lower smooth branch, however the passes interleave: level by level,
+  or two or three levels of one pass for each of the other, which the
+  interleaved passes test misses. Each level goes to a branch by its side of
+  a line fitted to the seven levels around it; in a window of 40 levels the
+  two branches must be far apart, each smooth on its own, and the levels
+  must change branch often. Real merges labelled by eye set the thresholds,
+  together with merges built from real profiles at uneven ratios.
+- **Dense passes.** Three or more passes binned together lie only a step or
+  two of the data's resolution apart, too close for any test of the values.
+  Their pressures give them away: many more distinct pressures per dbar
+  than the platform's own downcasts, at irregular steps. A profile is marked
+  at 1.5 times its platform's median density with irregular steps, so a
+  platform that simply stores some casts in finer bins, on a regular grid,
+  is not. It is the one test whose answer depends on the other profiles of
+  the platform.
 
 ```{ojs}
 settings = meta ? app.loadAnalysisTable("passes_settings") : null
@@ -84,7 +104,14 @@ meta && settings ? table(settings.map((r) => ({ ...r, key: r.dataset_id })).sort
   { key: "repeat_min_diff", label: "Repeats: °C", title: "Smallest temperature difference at a repeated pressure" },
   { key: "zigzag_min_offset", label: "Zigzag: offset", title: "Smallest offset of a level from the line between its neighbours, in °C or PSU" },
   { key: "zigzag_min_run", label: "Zigzag: levels", title: "Fewest levels in a run" },
-  { key: "zigzag_max_smoothness", label: "Zigzag: smoothness", title: "Largest roughness of each alternating series, against the offset" }
+  { key: "zigzag_max_smoothness", label: "Zigzag: smoothness", title: "Largest roughness of each alternating series, against the offset" },
+  { key: "branches_min_sep", label: "Branches: apart", title: "Smallest separation of the two branches, in °C or PSU (and twice the data's resolution)" },
+  { key: "branches_max_ratio", label: "Branches: roughness", title: "Largest roughness of the branches, against their separation" },
+  { key: "branches_min_switch", label: "Branches: switches", title: "Smallest share of steps that change branch" },
+  { key: "branches_window", label: "Branches: window", title: "Levels per window" },
+  { key: "dense_min_ratio", label: "Dense: ratio", title: "Smallest density against the platform's median density" },
+  { key: "dense_min_irregularity", label: "Dense: irregularity", title: "Smallest irregularity of the pressure steps" },
+  { key: "dense_min_levels", label: "Dense: levels", title: "Fewest distinct pressures" }
 ]) : meta ? app.analysesMissing("The markpass reports (ctddump 0.41 or later)") : html``
 ```
 
@@ -106,7 +133,7 @@ passRows = passes
         down: sum((r) => r.cast_pass === "down"),
         up: sum((r) => r.cast_pass === "up"),
         mixed: sum((r) => r.cast_pass === "mixed"),
-        stored: sum(has("stored")), repeat: sum(has("repeat")), zigzag: sum(has("zigzag"))
+        ...Object.fromEntries(tests.map((t) => [t, sum(has(t))]))
       };
     }).sort(byDataset)
   : []
@@ -115,17 +142,18 @@ meta && passes ? table(passRows, [
   { key: "total", label: "Profiles tested" },
   { key: "up", label: "Upcast", format: (v, r) => `${app.formatCount(v)} (${app.formatSmallShare(v, r.total)})` },
   { key: "mixed", label: "Merged passes", format: (v, r) => `${app.formatCount(v)} (${app.formatSmallShare(v, r.total)})` },
-  { key: "stored", label: testLabel.stored, title: "Merged profiles found by the stored order" },
-  { key: "repeat", label: testLabel.repeat, title: "Merged profiles found by repeated pressures" },
-  { key: "zigzag", label: testLabel.zigzag, title: "Merged profiles found by interleaved passes" }
+  ...tests.map((t) => ({ key: t, label: testLabel[t], title: `Merged profiles found by ${testLabel[t].toLowerCase()}` }))
 ]) : meta ? app.analysesMissing("ctddump's pass marks (ctddump 0.41 or later)") : html``
 ```
 
 The tests find different profiles. Stored order finds the records that go
 down more than once, which ctddump can see before the merge; repeated
-pressures find passes on the same pressure levels; interleaved passes find
-those the producer had already sorted together, on different levels, which
-the other two cannot see.
+pressures find passes on the same pressure levels; interleaved passes and
+two branches find those the producer had already sorted together, on
+different levels, which the first two cannot see; dense passes find several
+passes binned together. Most of what the two newer tests add is in the
+Arctic, where a few platforms (LCLJ, 58C7, 3YAR, JWXY) store passes merged
+and sorted by the producer.
 
 ```{ojs}
 comboRows = passes
@@ -159,14 +187,80 @@ meta && platforms ? table(
     { key: "n_profiles", label: "Profiles" },
     { key: "n_up", label: "Upcast" },
     { key: "n_mixed", label: "Merged passes" },
-    { key: "n_stored", label: testLabel.stored },
-    { key: "n_repeat", label: testLabel.repeat },
-    { key: "n_zigzag", label: testLabel.zigzag },
+    ...tests.map((t) => ({ key: `n_${t}`, label: testLabel[t] })),
+    { key: "n_error", label: "Errors", title: "Profiles ctddump calls an error: merged passes the file does not describe" },
+    { key: "n_warning", label: "Warnings", title: "Downcasts and upcasts whose direction marks ctddump warns about" },
     { key: "first_date", label: "First", align: "left", format: (v) => v ?? "" },
     { key: "last_date", label: "Last", align: "left", format: (v) => v ?? "" }
   ]
 ) : html``
 ```
+
+## Passes the files do not describe
+
+A profile is one pass in the in situ format, and its direction is a single
+letter per record, `DIRECTION`: `A` ascending, `D` descending, `U` unknown.
+A merged profile cannot be described by one letter, and in most products
+the variable is missing altogether, so a user of the file has nothing to
+tell the passes apart by. Since version 0.42, ctddump says so on every
+profile it can: each merged profile is an **error**, with the reason that
+says how the file fails to describe it, and a downcast or an upcast whose
+marks are wrong or missing gets a **warning**. The marks only describe the
+passes; they say nothing about which tests found them.
+
+| Severity | Reason | When |
+|---|---|---|
+| Error | The file has no direction variable | A merged profile from a file without `DIRECTION` |
+| Error | The direction mark is a fill value | A merged profile with a fill cell |
+| Error | The direction mark is unknown (U) | A merged profile marked `U` |
+| Error | One direction mark for several passes | A merged profile whose records all carry the same `A` or `D` |
+| Error | Several direction marks | A merged profile joined from records with different marks |
+| Warning | Several direction marks | A downcast or upcast joined from records with different marks |
+| Warning | The direction mark is against the stored order | A downcast marked `A`, or an upcast marked `D` |
+| Warning | An upcast with no direction mark | An upcast kept apart with no `A` or `D` |
+
+```{ojs}
+severity = meta ? app.loadAnalysisTable("passes_severity") : null
+severityRows = severity
+  ? severity.map((r) => ({ ...r, key: `${r.dataset_id}|${r.pass_severity}|${r.cast_pass}|${r.pass_reason}` }))
+      .sort((a, b) => byDataset(a, b) || (a.pass_severity === b.pass_severity ? b.n_profiles - a.n_profiles : a.pass_severity === "error" ? -1 : 1))
+  : []
+meta && severity ? table(severityRows, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "pass_severity", label: "Severity", align: "left", format: (v) => (v === "error" ? "Error" : "Warning") },
+  { key: "cast_pass", label: "Mark", align: "left", format: (v) => passLabel[v] ?? v },
+  { key: "pass_reason", label: "Reason", align: "left", format: reasons },
+  { key: "n_profiles", label: "Profiles" },
+  { key: "n_platforms", label: "Platforms" }
+]) : meta ? app.analysesMissing("ctddump's errors and warnings (ctddump 0.42 or later)") : html``
+```
+
+Five of the eight products have no `DIRECTION` variable in any file, so
+every merged profile there is an error for that reason, and their upcasts
+kept apart carry no mark. That is a fact of the product rather than of each
+profile:
+
+```{ojs}
+dirFiles = meta ? app.loadAnalysisTable("direction_files") : null
+meta && dirFiles ? table(dirFiles.map((r) => ({ ...r, key: r.dataset_id })).sort(byDataset), [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "n_files", label: "Files" },
+  { key: "n_files_with", label: "With DIRECTION" },
+  { key: "n_files_without", label: "Without" },
+  { key: "n_records", label: "Records" },
+  { key: "n_a", label: "A" },
+  { key: "n_d", label: "D" },
+  { key: "n_u", label: "U" },
+  { key: "n_fill", label: "Fill value" },
+  { key: "n_none", label: "No variable" }
+]) : meta ? app.analysesMissing("ctddump's direction file report (ctddump 0.42 or later)") : html``
+```
+
+Whole source files, before the region and QC filters, as ctddump converted
+them; the products that share the global files count the same records.
+In the products that have the variable, `D` is nearly always right and `A`
+often is not: [Pressure order and upcasts](analyses-upcasts.qmd) compares
+the marks with the stored order, record by record.
 
 ## How nrtqclib flags them
 
