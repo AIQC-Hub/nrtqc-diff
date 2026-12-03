@@ -283,6 +283,9 @@ name or columns.
 | `pressure_repeat_platforms` | dataset, flag, `pres_order`, platform with a repeated pressure | its profiles with one, its repeats, the copied ones, and how many of each the input flags |
 | `density_threshold` | dataset, platform group (`ice_tethered` or `other`), measure (`level`: kg/m³ between levels; `dbar`: per dbar), band (`lower` exclusive, `upper` inclusive, empty for the last) | density inversions, and how many the input flags at either level (`n_flagged`), the deeper one (`n_flagged_deeper`) and the upper one (`n_flagged_upper`) |
 | `density_platforms` | dataset, platform, its group and median level spacing (`spacing_dbar`), for platforms with an inversion | pairs of levels, inversions, those up to 0.05 kg/m³ (`n_small`) and above it (`n_clear`), and how many the input flags |
+| `inversions_reasons` | dataset, `inversion_reason` | profiles with a density inversion reason (see [Density inversion reasons](#density-inversion-reasons)), their platforms and the levels nrtqclib alone flags for density inversion (`n_profiles`, `n_platforms`, `n_flagged`), and the same for the residual (`n_residual_profiles`, `n_residual_platforms`, `n_residual_flagged`) |
+| `inversions_review` | dataset, platform with a residual profile to review | those profiles (`n_profiles`), their flagged levels (`n_flagged`) and the platform's residual profiles (`n_residual`) |
+| `inversions_review_profiles` | residual profile to review | `n_good`, `n_flagged`, `share_flagged`, `n_inversions`, `inversion_median`, `density_fall`, `level_spacing`, the highest share first |
 
 ### Where a one-sided flag sits
 
@@ -504,6 +507,87 @@ written, over the profiles nrtqclib tested, so a profile counts once; the
 platforms table adds `n_error` and `n_warning`. Five products have no
 `DIRECTION` variable in any file, which `direction_files` shows once per
 product, and every merged profile there is an error for that reason.
+
+### Density inversion reasons
+
+nrtqclib's density inversion check flags both levels of every pair whose
+sigma-0 inverts by more than 0.03 kg/m³, and merged passes were found
+because it flags so much of them. Some profiles ctddump leaves as downcasts
+still have a large share of their levels flagged by nrtqclib alone. The
+**residual** is those at sea, not marked `mixed` or `up`, with at least 20
+levels whose temperature the input calls good (a usable flag that is not a
+bad one), of which nrtqclib alone flags 20% or more for density inversion.
+Each should be a merge ctddump missed or a single cast with a reason.
+
+`src/nrtqc_diff/inversions.py` gives every profile at sea, not `mixed` or
+`up`, with at least one such level, a reason from its values, by the first
+rule that holds:
+
+| `inversion_reason` | Rule |
+|---|---|
+| `broken_values` | the platform or profile is named in the configuration (`inversions.platforms`, `inversions.profiles` per dataset) after looking at it |
+| `density_falls` | the mean sigma-0 of the first five levels with one is more than 0.05 kg/m³ above that of the last five: upside down (58S2) or broken values |
+| `coarse_resolution` | 95% of the temperatures or salinities are on a 0.1 step, and the median inversion is 0.15 kg/m³ or less, about one such step; merges stored to 0.1 invert by more |
+| `sparse_levels` | the median step between consecutive levels is 5 dbar or more |
+| `isolated` | 8 inversions or fewer beyond 0.03 kg/m³, or 12 or fewer with a median of 0.05 kg/m³ or less (the Arctic and Baltic centres' threshold) |
+| `review` | none of these |
+
+Sigma-0 is computed as nrtqclib computes it (aiqclib's `seawater.sigma0`,
+UNESCO 1983 with the potential temperature), and consecutive levels are
+compared in `observation_no` order, as its test compares them. The input is
+read in slices of 2 million rows, carrying a profile cut at a slice's end
+over to the next, so the pass needs about 1 GB whatever the dataset's size.
+The build publishes the reason and `n_inversions` on each profile; the
+analyses count them (`inversions_reasons`, `inversions_review`,
+`inversions_review_profiles`) and print the residual and the number to
+review. Thresholds and names are in `meta.json` as `rules.inversions`.
+
+The rules were set against 234 profiles plotted and labelled by eye in this
+repository's session, on the 0.41 data: candidates from every platform on
+both sides of the 20% line, plus merged and clean references. Of those
+labels, 19 of the 22 merges and 6 of the 10 likely merges go to `review`;
+20 of the 26 stored to 0.1 are `coarse_resolution`, 6 of the 7 sparse ones
+`sparse_levels`, and the 5 upside down ones `density_falls`. 30 of the 126
+single casts labelled inversions at sharp gradients or noise also go to
+`review`: the values cannot tell those two apart, nor some of them from a
+close merge, so neither is a reason of its own. The page has the whole
+table.
+
+On the ctddump 0.42 data the residual is 8,998 profiles: 3,703 with
+isolated inversions, 1,246 with sparse levels, 1,134 stored to 0.1, 365
+whose density falls, 11 with broken values, and 2,539 to review, which hold
+84,138 of the residual's 159,836 flagged levels. Those to review are mostly
+on FKJB (288) and on the platforms where ctddump still misses close merges:
+3YAR (281), LCLJ (198), 58C7 (190) and JWXY (111). The pass adds about a
+minute to the build and to the analyses, within their usual peak memory.
+
+### Example profiles
+
+`config/examples.tsv` names profiles that show each kind of issue the
+comparison turned up, for figures in the manuscript: pressure order
+(passes stored or merged, a climb kept apart, upside down), copies (stored
+twice, at another binning, shifted, stretched, under two codes, repeated
+levels), direction marks against the stored order, values flagged good
+that cannot be right, the density threshold (coarse values, sparse levels,
+fine structure, noise) and the catch-all `SHIP` code. Each row gives the
+profile as nrtqclib tested it (`dataset_id`, `platform_code`, `profile_no`,
+from the ctddump 0.42 chain; 0.43 keeps those numbers) and the source
+records it was made from (`filename`, `src_profile_nos`). `status` is
+`to_look` for the ones not yet plotted.
+
+`scripts/extract_examples.py` reads those records from ctddump's per-file
+Parquet, before the merge and the sort, and writes them in stored order
+with a summary per record (steps back up, repeated pressures, repeated
+levels, direction marks); with `--qc` it adds the profile from nrtqclib's
+output. It needs only python3 and polars, and runs from the ctddump
+pipeline root on the server:
+
+```bash
+python3 extract_examples.py --examples examples.tsv --root . --out examples_out \
+    --qc ar_ar=<nrtqclib output of ar_ar> ...
+```
+
+Its output is source data and stays out of git.
 
 ### Direction marks
 

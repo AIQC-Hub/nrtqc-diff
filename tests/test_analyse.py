@@ -2070,3 +2070,18 @@ def test_without_an_nrtqclib_configuration_the_regional_range_is_not_banded(
     )
     spec = read_config(str(config))
     assert regional_limits(spec, spec.datasets[0]) is None
+
+
+def test_the_site_reads_the_format_analyse_writes():
+    """The Analyses pages refuse tables of another format, so the constant
+    in analyses.js must be raised with ANALYSES_FORMAT."""
+    import re
+    from pathlib import Path
+
+    from nrtqc_diff.analyse import ANALYSES_FORMAT
+
+    script = Path(__file__).parent.parent / "site" / "assets" / "js" / "analyses.js"
+    found = re.search(
+        r"const ANALYSES_FORMAT = (\d+);", script.read_text(encoding="utf-8")
+    )
+    assert found and int(found.group(1)) == ANALYSES_FORMAT

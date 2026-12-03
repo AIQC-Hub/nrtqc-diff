@@ -102,6 +102,22 @@ analyses:
   estimated_delayed:
     sensitivity: [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 
+# Density inversions nrtqclib alone flags get a reason from the values (see
+# src/nrtqc_diff/inversions.py and docs/ANALYSES.md). These are named after
+# looking at them, and come before the rules: broken values the producer
+# flags good (OCL0077's salinity falls to 29 at depth, TOP-1:3 reads 500 °C,
+# ITP-6:558 has salinity 25 at 200 dbar). `profiles` is per dataset, since
+# profile numbers are.
+inversions:
+  platforms:
+    OCL0077: broken_values
+  profiles:
+    ar_ar:
+      "TOP-1:3": broken_values
+      "TOP-9:2278": broken_values
+    cora_ar:
+      "ITP-6:558": broken_values
+
 # Where the batch came from, which neither ctddump's nor nrtqclib's parquet
 # records. `nrtqc-diff analyse` copies this into meta.json as written, with
 # the nrtqclib configuration replaced by its file name and SHA-256 checksum.

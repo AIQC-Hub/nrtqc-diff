@@ -82,6 +82,7 @@ from nrtqc_diff.flags import (
     status_predicates,
     usable_flag,
 )
+from nrtqc_diff.inversions import inversion_reasons, inversion_rules, inversion_tables
 from nrtqc_diff.passes import (
     dive_climb_pairs,
     markpass_measures,
@@ -113,7 +114,7 @@ from nrtqc_diff.reports import (
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 18
+ANALYSES_FORMAT: int = 19
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -402,6 +403,7 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     pass_flags: Dict[str, List[pl.DataFrame]] = {}
 
     land_flags: List[pl.DataFrame] = []
+    reasons: List[pl.DataFrame] = []
     input_flags: List[pl.DataFrame] = []
     probable_obs: List[pl.DataFrame] = []
     item_tables: Dict[str, List[pl.DataFrame]] = {}
@@ -415,6 +417,7 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
         land = mine.filter(pl.col("land")).select(PROFILE_KEYS)
         if land.height:
             land_flags.append(land_flag_table(scan, land, dataset, config))
+        reasons.append(_inversion_reasons(scan, mine, dataset, config, verbose))
         if passes.height:
             if verbose:
                 print(f"[nrtqc-diff] {dataset.id}: counting flags by pass mark")
@@ -450,6 +453,19 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
                 if table.height:
                     item_tables.setdefault(name, []).append(table)
 
+    tables.update(
+        inversion_tables(pl.concat(reasons, how="diagonal_relaxed"), _dataset_columns())
+    )
+    if "inversions_reasons" in tables:
+        # The standing check before a release (docs/RELEASING.md): the
+        # residual no rule explains, which is where missed merges would be.
+        residual = tables["inversions_reasons"]
+        review = residual.filter(pl.col("inversion_reason") == "review")
+        print(
+            "[nrtqc-diff] density inversion residual: "
+            f"{residual['n_residual_profiles'].sum()} profiles, "
+            f"{review['n_residual_profiles'].sum()} to review"
+        )
     if land_flags:
         tables["depth_land_flags"] = pl.concat(land_flags, how="diagonal_relaxed")
     for name, frames in pass_flags.items():
@@ -508,6 +524,42 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     if verbose:
         print(f"[nrtqc-diff] wrote {len(tables)} tables to {spec.out_dir}")
     return meta
+
+
+def _inversion_reasons(
+    scan: pl.LazyFrame,
+    mine: pl.DataFrame,
+    dataset: DatasetSpec,
+    config: BuildConfig,
+    verbose: bool,
+) -> pl.DataFrame:
+    """
+    The density inversion reasons of one dataset's profiles at sea that
+    ctddump does not mark as merged passes or an upcast
+    (:func:`~nrtqc_diff.inversions.inversion_reasons`), with the dataset
+    columns; empty without temperature and salinity.
+    """
+    names = [v.name for v in config.variables]
+    if "temp" not in names or "psal" not in names:
+        return pl.DataFrame()
+    if verbose:
+        print(f"[nrtqc-diff] {dataset.id}: naming density inversion reasons")
+    candidates = mine.filter(
+        ~pl.col("land") & pass_group(pl.col(CAST_PASS_COLUMN)).is_null()
+    ).select(PROFILE_KEYS)
+    reasons = inversion_reasons(
+        scan,
+        candidates,
+        config.variable("temp"),
+        config.inversion_platforms,
+        config.inversion_profiles.get(dataset.id),
+    )
+    return reasons.with_columns(
+        pl.lit(dataset.id).alias("dataset_id"),
+        pl.lit(dataset.region).alias("region"),
+        pl.lit(dataset.product).alias("product"),
+        pl.lit(dataset.label).alias("label"),
+    )
 
 
 def _scan(dataset: DatasetSpec, spec: AnalysesSpec) -> pl.LazyFrame:
@@ -4696,6 +4748,9 @@ def _write(
                 ),
             },
             "passes": pass_rules(),
+            "inversions": inversion_rules(
+                config.inversion_platforms, config.inversion_profiles
+            ),
             "duplicates": duplicate_rules(),
             "set_aside": SET_ASIDE_ITEMS,
             "density": {

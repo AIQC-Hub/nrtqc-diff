@@ -872,6 +872,9 @@ export function formatPosition(latitude, longitude) {
  * @param {object} [options.passReasons] `data_mode.pass_reasons` of
  *                 catalog.json, ctddump's reason codes in words, to say why
  *                 it calls the profile's passes an error or a warning.
+ * @param {object} [options.inversionReasons] `inversions.reasons` of
+ *                 catalog.json, nrtqc-diff's reasons for the density
+ *                 inversions nrtqclib alone flags, in words.
  * @returns {HTMLElement}
  */
 export function profileFacts(profile, options = {}) {
@@ -884,6 +887,7 @@ export function profileFacts(profile, options = {}) {
     variables = [],
     mixedTests = {},
     passReasons = {},
+    inversionReasons = {},
   } = options;
   const root = el("dl", "nq-facts");
 
@@ -992,6 +996,21 @@ export function profileFacts(profile, options = {}) {
       "ctddump's judgement of whether the file's direction marks describe the profile's passes"
     );
     root.lastChild?.classList.add(`is-${profile.pass_severity}`);
+  }
+  // Why nrtqclib alone flags density inversions here, by nrtqc-diff's rules
+  // from the values. A profile no rule explains is marked, since it may
+  // hold merged passes ctddump did not find.
+  if (profile.inversion_reason) {
+    const count = Number(profile.n_inversions);
+    fact(
+      "Density inversions",
+      inversionReasons?.[profile.inversion_reason] ?? profile.inversion_reason,
+      Number.isFinite(count)
+        ? `(${formatCount(count)} beyond 0.03 kg/m³)`
+        : "",
+      "Why nrtqclib alone flags density inversions on this profile, by nrtqc-diff's rules from the values"
+    );
+    if (profile.inversion_reason === "review") root.lastChild?.classList.add("is-warning");
   }
   fact("File", profile.filename, "", "The input file the profile was read from");
   return root;
