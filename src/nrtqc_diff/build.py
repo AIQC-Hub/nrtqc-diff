@@ -27,12 +27,14 @@ from nrtqc_diff.data_mode import (
     DELAYED_COLUMN,
     ESTIMATED_DELAYED,
     LAND,
+    MIXED,
     MIXED_BY_COLUMN,
     MIXED_TESTS,
     PASS_REASON_COLUMN,
     PASS_REASONS,
     PASS_SEVERITY_COLUMN,
     PUBLISHED_GROUPS,
+    UP,
     input_only_share,
     is_delayed,
     is_estimated,
@@ -52,6 +54,14 @@ from nrtqc_diff.flags import (
     status_predicates,
     usable_flag,
 )
+from nrtqc_diff.inversions import (
+    COUNT_COLUMN,
+    INVERSION_REASONS,
+    REASON_COLUMN,
+    RESIDUAL_MIN_LEVELS,
+    RESIDUAL_MIN_SHARE,
+    inversion_reasons,
+)
 
 #: The shape of what a build writes, recorded in the catalog.
 #:
@@ -61,7 +71,7 @@ from nrtqc_diff.flags import (
 #: columns, file names or catalog fields, and a deploy carrying data from
 #: before that change stops instead of rendering a site against files that no
 #: longer match. `scripts/data_release.py` is what compares the two.
-DATA_FORMAT: int = 7
+DATA_FORMAT: int = 8
 
 #: The published profile column naming the variables whose flags put the
 #: profile in estimated delayed mode, comma separated, or null.
@@ -120,6 +130,9 @@ def build_site_data(config: BuildConfig, verbose: bool = False) -> Dict[str, Any
 
         summary = _profile_summary(scan, spec, config)
         kept = summary.filter(pl.col(KEEP_COLUMN))
+        if verbose:
+            print(f"[nrtqc-diff] {spec.id}: naming density inversion reasons")
+        kept = _with_inversion_reasons(scan, kept, spec, config)
 
         profiles = _profile_frame(kept, spec, config)
         profile_frames.append(profiles)
@@ -401,6 +414,53 @@ def _with_pass_columns(profiles: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def _with_inversion_reasons(
+    scan: pl.LazyFrame, kept: pl.DataFrame, spec: DatasetSpec, config: BuildConfig
+) -> pl.DataFrame:
+    """
+    ``kept`` with :data:`~nrtqc_diff.inversions.REASON_COLUMN` and
+    :data:`~nrtqc_diff.inversions.COUNT_COLUMN`: why nrtqclib alone flags
+    density inversions on the profile (:mod:`nrtqc_diff.inversions`), and
+    how many it finds, for a profile at sea that ctddump does not mark as
+    merged passes or an upcast; null otherwise, and for an input without
+    the density inversion flags or without temperature and salinity.
+
+    :param scan: The dataset's scan.
+    :param kept: The profiles the trimming rule keeps.
+    :param spec: The dataset being built.
+    :param config: The build configuration.
+    """
+    names = [v.name for v in config.variables]
+    reasons = None
+    if "temp" in names and "psal" in names:
+        candidates = kept.filter(~pl.col("data_mode").is_in([LAND, MIXED, UP])).select(
+            PROFILE_KEYS
+        )
+        reasons = inversion_reasons(
+            scan,
+            candidates,
+            config.variable("temp"),
+            config.inversion_platforms,
+            config.inversion_profiles.get(spec.id),
+        )
+    if reasons is None or not reasons.height:
+        return kept.with_columns(
+            pl.lit(None, dtype=pl.Utf8).alias(REASON_COLUMN),
+            pl.lit(None, dtype=pl.Int32).alias(COUNT_COLUMN),
+        )
+    dtype = kept.schema["profile_no"]
+    return kept.join(
+        reasons.select(
+            pl.col("platform_code").cast(kept.schema["platform_code"]),
+            pl.col("profile_no").cast(dtype),
+            REASON_COLUMN,
+            COUNT_COLUMN,
+        ),
+        on=PROFILE_KEYS,
+        how="left",
+    )
+
+
 def _mode_counts(summary: pl.DataFrame, kept: pl.DataFrame) -> Dict[str, Any]:
     """
     The published and source totals of one dataset, per data mode group.
@@ -547,7 +607,9 @@ def _profile_frame(
     profile with several passes, the tests that found them (null before
     ctddump 0.41); ``pass_severity`` and ``pass_reason`` whether the file's
     direction marks describe those passes (null before 0.42, and for a
-    profile ctddump finds nothing to say about).
+    profile ctddump finds nothing to say about). ``inversion_reason`` and
+    ``n_inversions`` say why nrtqclib alone flags density inversions on it
+    (:func:`_with_inversion_reasons`).
 
     :param kept: The rows of :func:`_profile_summary` the trimming rule keeps.
     :param spec: The dataset being built.
@@ -584,6 +646,7 @@ def _profile_frame(
             + present
             + ["data_mode", ESTIMATED_COLUMN]
             + list(PASS_COLUMNS)
+            + [REASON_COLUMN, COUNT_COLUMN]
             + ["n_obs", "n_obs_delayed", "n_obs_unknown", "n_disagree"]
             + [
                 column
@@ -673,6 +736,13 @@ def _catalog(config: BuildConfig, entries: List[Dict[str, Any]]) -> Dict[str, An
             "pass_severity_column": PASS_SEVERITY_COLUMN,
             "pass_reason_column": PASS_REASON_COLUMN,
             "pass_reasons": PASS_REASONS,
+        },
+        "inversions": {
+            "reason_column": REASON_COLUMN,
+            "count_column": COUNT_COLUMN,
+            "reasons": INVERSION_REASONS,
+            "residual_min_levels": RESIDUAL_MIN_LEVELS,
+            "residual_min_share": RESIDUAL_MIN_SHARE,
         },
         "data_modes": PUBLISHED_GROUPS,
         "regions": regions,

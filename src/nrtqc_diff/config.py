@@ -228,6 +228,11 @@ class AnalysesSpec:
     )
 
 
+#: The reasons a platform can be named with under ``inversions.platforms``;
+#: :data:`nrtqc_diff.inversions.PLATFORM_REASONS` gives them in words.
+INVERSION_PLATFORM_REASONS: List[str] = ["broken_values"]
+
+
 #: The keys each kind of ``provenance`` entry may have. A key outside these
 #: is a typo, so it is an error rather than something silently dropped.
 PROVENANCE_KEYS: Dict[str, Dict[str, List[str]]] = {
@@ -294,6 +299,13 @@ class BuildConfig:
                     has none; only ``nrtqc-diff analyse`` needs it.
     :ivar provenance: The ``provenance`` section, or None. ``nrtqc-diff
                       analyse`` copies it into ``meta.json``.
+    :ivar inversion_platforms: Platform codes whose density inversions are
+                               explained by looking at them, with the reason
+                               (one of :data:`INVERSION_PLATFORM_REASONS`),
+                               from ``inversions.platforms``.
+    :ivar inversion_profiles: The same for single profiles, per dataset id:
+                              ``{dataset: {"platform:profile_no": reason}}``,
+                              from ``inversions.profiles``.
     """
 
     title: str
@@ -304,6 +316,8 @@ class BuildConfig:
     row_group_size: int = DEFAULT_ROW_GROUP_SIZE
     analyses: Optional[AnalysesSpec] = None
     provenance: Optional[ProvenanceSpec] = None
+    inversion_platforms: Dict[str, str] = field(default_factory=dict)
+    inversion_profiles: Dict[str, Dict[str, str]] = field(default_factory=dict)
 
     def variable(self, name: str) -> VariableSpec:
         """
@@ -440,7 +454,61 @@ def read_config(file_name: str) -> BuildConfig:
             [d.id for d in datasets],
             sorted({d.region for d in datasets}),
         ),
+        inversion_platforms=_inversion_names(
+            (raw.get("inversions") or {}).get("platforms"), "inversions.platforms"
+        ),
+        inversion_profiles=_inversion_profiles(
+            (raw.get("inversions") or {}).get("profiles"), [d.id for d in datasets]
+        ),
     )
+
+
+def _inversion_names(raw: Any, where: str) -> Dict[str, str]:
+    """
+    A mapping of platform codes or profile ids to the reason their density
+    inversions are given.
+
+    :raises ValueError: If a reason is not one of
+                        :data:`INVERSION_PLATFORM_REASONS`.
+    """
+    names = {str(code): str(reason) for code, reason in (raw or {}).items()}
+    wrong = sorted(
+        f"{code} ({reason})"
+        for code, reason in names.items()
+        if reason not in INVERSION_PLATFORM_REASONS
+    )
+    if wrong:
+        raise ValueError(
+            f"{where} gives a reason that is not one of "
+            f"{', '.join(INVERSION_PLATFORM_REASONS)}: {', '.join(wrong)}."
+        )
+    return names
+
+
+def _inversion_profiles(raw: Any, dataset_ids: List[str]) -> Dict[str, Dict[str, str]]:
+    """
+    The ``inversions.profiles`` section: per dataset id, profile ids
+    (``platform:profile_no``) and their reason.
+
+    :raises ValueError: If a dataset id is not configured, a profile id has
+                        no colon, or a reason is unknown.
+    """
+    profiles: Dict[str, Dict[str, str]] = {}
+    for dataset, names in (raw or {}).items():
+        if dataset not in dataset_ids:
+            raise ValueError(
+                f"inversions.profiles names the dataset '{dataset}', which is "
+                "not configured."
+            )
+        where = f"inversions.profiles.{dataset}"
+        profiles[dataset] = _inversion_names(names, where)
+        bad = sorted(code for code in profiles[dataset] if ":" not in code)
+        if bad:
+            raise ValueError(
+                f"{where} takes profile ids as platform:profile_no; rejected: "
+                f"{', '.join(bad)}."
+            )
+    return profiles
 
 
 def _data_mode(raw: Any) -> DataModeSpec:

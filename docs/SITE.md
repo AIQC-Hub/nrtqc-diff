@@ -171,6 +171,12 @@ amber for a warning, so that a reader does not take it for one more fact
 about the cast. It sits beside the group because the group says what the
 profile is, and this says whether a user of the file could have known.
 
+The **density inversions** fact gives nrtqc-diff's reason, in words from
+`inversions.reasons` in the catalog, why nrtqclib alone flags density
+inversions on a downcast, with the number of inversions. A profile no rule
+explains is marked like a warning, since it may hold merged passes ctddump
+did not find.
+
 The **colour key** (`statusLegend`) heads that same panel, above the markers
 it explains, so no card is spent on it and nothing pushes it off the screen.
 Five categories take one row on any usual window and fall into two on a narrow

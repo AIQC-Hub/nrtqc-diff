@@ -363,6 +363,91 @@ comparison raised what nrtqclib alone flags, and the density inversions
 above all; elsewhere it barely moves. The rest of nrtqclib's own density
 inversions, on downcasts, are on the Flagged only by nrtqclib page.
 
+## Density inversions the marks leave
+
+Merged passes were found because nrtqclib's density inversion check flags
+so much of them. Some profiles ctddump does not mark still have a large
+share of their levels flagged by nrtqclib alone, and each of them should be
+either a merge ctddump missed or a single cast with a reason. nrtqc-diff
+gives every profile at sea that ctddump leaves as a downcast, with at least
+one level nrtqclib alone flags for density inversion, a reason from its
+values, by the first of these rules that holds:
+
+| Reason | Rule |
+|---|---|
+| Broken values | The platform or profile is named in the configuration after looking at it: OCL0077, and three single profiles, have values the producer flags good that cannot be right (salinity 29 at depth, 500 °C) |
+| Density falls | The mean density of the top five levels is more than 0.05 kg/m³ above that of the bottom five: a profile upside down (58S2 has many), or broken values |
+| Values stored to 0.1 | 95% of the temperatures or salinities are on a 0.1 step, and the median inversion is 0.15 kg/m³ or less, about one such step |
+| Sparse levels | The median step between levels is 5 dbar or more |
+| A few isolated inversions | 8 inversions or fewer beyond nrtqclib's 0.03 kg/m³, or 12 or fewer whose median is 0.05 kg/m³ or less, the threshold the Arctic and Baltic centres give |
+| To review | None of these |
+
+The residual is the profiles with at least 20 levels whose temperature the
+input calls good, of which nrtqclib alone flags 20% or more. The profiles
+left to review are where merged passes ctddump does not find would be, and
+the dashboard marks them in the profile facts.
+
+```{ojs}
+invReasons = meta ? app.loadAnalysisTable("inversions_reasons") : null
+invLabel = (k) => meta?.rules?.inversions?.reasons?.[k] ?? k
+invOrder = (k) => Object.keys(meta?.rules?.inversions?.reasons ?? {}).indexOf(k)
+meta && invReasons ? table(
+  invReasons.map((r) => ({ ...r, key: `${r.dataset_id}|${r.inversion_reason}` }))
+    .sort((a, b) => byDataset(a, b) || invOrder(a.inversion_reason) - invOrder(b.inversion_reason)),
+  [
+    { key: "dataset_id", label: "Product", align: "left", format: name },
+    { key: "inversion_reason", label: "Reason", align: "left", format: invLabel },
+    { key: "n_residual_profiles", label: "Residual", title: "Profiles with at least 20 good levels, 20% or more flagged by nrtqclib alone" },
+    { key: "n_residual_platforms", label: "Platforms" },
+    { key: "n_residual_flagged", label: "Levels flagged", title: "Levels of the residual profiles nrtqclib alone flags for density inversion" },
+    { key: "n_profiles", label: "All with a reason", title: "Every profile at sea, not marked merged or upcast, with a level nrtqclib alone flags for density inversion" },
+    { key: "n_flagged", label: "Their flagged levels" }
+  ]
+) : meta ? app.analysesMissing("The density inversion reasons (nrtqc-diff 0.24 or later)") : html``
+```
+
+The platforms with residual profiles to review, most first. The share is of
+the platform's residual profiles.
+
+```{ojs}
+invReview = meta ? app.loadAnalysisTable("inversions_review") : null
+meta && invReview ? table(
+  invReview.map((r) => ({ ...r, key: `${r.dataset_id}|${r.platform_code}` }))
+    .sort((a, b) => byDataset(a, b) || b.n_profiles - a.n_profiles),
+  [
+    { key: "dataset_id", label: "Product", align: "left", format: name },
+    { key: "platform_code", label: "Platform", align: "left", format: (v) => v },
+    { key: "n_profiles", label: "To review", format: (v, r) => `${app.formatCount(v)} (${app.formatSmallShare(v, r.n_residual)})` },
+    { key: "n_residual", label: "Residual" },
+    { key: "n_flagged", label: "Levels flagged" }
+  ]
+) : html``
+```
+
+How the rules match 234 profiles labelled by eye before they were written:
+candidates from every platform, from both sides of the 20% line, plus
+merged and clean profiles. Most merges go to review, and so do about a
+quarter of the single casts the labels call inversions at sharp gradients
+or noise, which the values cannot tell apart from each other.
+
+| Label | Profiles | Broken values | Density falls | Values stored to 0.1 | Sparse levels | Isolated | To review |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Merged passes | 22 | | 1 | | | 2 | 19 |
+| Likely merged | 10 | | | | | 4 | 6 |
+| Single cast, inversions at sharp gradients | 90 | | | 4 | 1 | 70 | 15 |
+| Single cast, noisy | 36 | | 3 | | | 18 | 15 |
+| Well-mixed layer, resolution noise | 8 | | | 1 | | 5 | 2 |
+| Values stored to 0.1 | 26 | | 2 | 20 | | 4 | |
+| Sparse levels | 7 | | | | 6 | 1 | |
+| Upside down | 5 | | 5 | | | | |
+| Broken values | 6 | 6 | | | | | |
+| Unclear, or periodic dropouts | 7 | 2 | | | | 2 | 3 |
+
+The broken values are named in the configuration from these labels, so
+their row says nothing about a rule. The other labels, 12 clean or
+correctly marked profiles and 5 marked merged that look clean, are not in
+the residual.
+
 ## A climb and its dive
 
 An upcast ctddump keeps apart shares its downcast's platform, time and

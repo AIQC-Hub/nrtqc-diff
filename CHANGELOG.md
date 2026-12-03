@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Density inversion reasons** (`data_format` 8, `analyses_format` 19):
+  every profile at sea that ctddump leaves as a downcast, with a level
+  nrtqclib alone flags for density inversion, gets a reason from its values
+  (`inversion_reason`, with `n_inversions`): broken values named in the
+  configuration (`inversions.platforms`, `inversions.profiles`), density
+  falling from the top to the bottom, values stored to 0.1, sparse levels,
+  a few isolated inversions, or to review. The profile facts show it on
+  every page of the dashboard, and mark a profile to review. Set against
+  234 profiles labelled by eye: 19 of the 22 merges go to review.
+- **The residual on the Analyses:** the Merged passes and upcasts page
+  counts the profiles nrtqclib alone flags 20% or more of, by reason, and
+  lists the platforms with profiles to review (`inversions_reasons`,
+  `inversions_review`, `inversions_review_profiles`). `analyse` prints the
+  residual and the number to review, which `docs/RELEASING.md` now asks to
+  be read before publishing data.
+- **Example profiles:** `config/examples.tsv` names 31 profiles that show
+  the issues found (pressure order, copies, direction marks, values flagged
+  good, the density threshold, platform codes), with the source records
+  each was made from, and `scripts/extract_examples.py` pulls those records
+  from ctddump's per-file Parquet, before the merge and the sort, for
+  figures.
+
+### Fixed
+
+- **The Analyses pages of 0.23.0 refused their tables:** `analyses.js`
+  still read format 17 while `analyse` wrote 18. The site now reads the
+  format `analyse` writes, and a test keeps the two equal.
+
 ## [0.23.0] - 2026-12-03
 
 ### Added

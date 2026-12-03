@@ -151,6 +151,17 @@ upcast marked `D`) or `up_unmarked` (an upcast kept apart with no `A` or
 `D`). They are published as ctddump writes them and do not change the
 group: they describe the profile, which the groups already set apart.
 
+**Density inversion reasons.** nrtqc-diff's own reason why nrtqclib alone
+flags density inversions on a profile, in `inversion_reason`, with the
+number of inversions beyond nrtqclib's 0.03 kg/m³ in `n_inversions`. Given
+to a profile at sea, not `mixed` or `up`, with at least one level nrtqclib
+flags for density inversion whose temperature the input calls good, from
+its values: `broken_values` (named in the configuration), `density_falls`,
+`coarse_resolution`, `sparse_levels`, `isolated`, or `review` when no rule
+explains it. The rules are in
+[`ANALYSES.md`](ANALYSES.md#density-inversion-reasons). Like the pass
+errors, they describe the profile and do not change its group.
+
 **Estimated delayed mode.** A profile the columns call `nrt` or `unknown`
 is published as `estimated_delayed` when the flags of temperature or salinity look
 like an operator's: at least `min_share` (0.6) of the variable's
@@ -226,6 +237,13 @@ not on its flags alone, and then filed under its group.
     "pass_severity_column": "pass_severity",
     "pass_reason_column": "pass_reason",
     "pass_reasons": { "no_variable": "the file has no direction variable", "...": "..." }
+  },
+  "inversions": {
+    "reason_column": "inversion_reason",
+    "count_column": "n_inversions",
+    "reasons": { "broken_values": "the platform's values are broken", "...": "..." },
+    "residual_min_levels": 20,
+    "residual_min_share": 0.2
   },
   "data_modes": [
     { "key": "nrt", "label": "NRT only", "description": "..." },
@@ -315,6 +333,8 @@ One row per published profile, across every dataset.
 | `mixed_by` | str | For a `mixed` profile, the ctddump tests that found it, `+` joined (`stored+zigzag`); empty otherwise, null before 0.41 |
 | `pass_severity` | str | ctddump's `error` or `warning` on whether the file describes the profile's passes; null with neither, and before 0.42 |
 | `pass_reason` | str | Its reasons, ctddump's codes `+` joined (`unknown+several_marks`); null with no severity |
+| `inversion_reason` | str | Why nrtqclib alone flags density inversions on the profile (see "Density inversion reasons"); null for a profile it flags none on, on land, `mixed` or `up`, and for an input without the density inversion flags |
+| `n_inversions` | i32 | Pairs of consecutive levels whose sigma-0 inverts by more than 0.03 kg/m³; null where `inversion_reason` is |
 | `n_obs` | i64 | Observations in the profile |
 | `n_obs_delayed` | i32 | Observations delayed in at least one data mode column |
 | `n_obs_unknown` | i32 | Observations empty in at least one data mode column whose parameter has a value |
