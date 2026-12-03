@@ -20,7 +20,15 @@ from typing import Any, Dict, List
 import polars as pl
 
 from nrtqc_diff.config import BuildConfig, DatasetSpec
-from nrtqc_diff.data_mode import CAST_PASS_COLUMN, MIXED, MIXED_BY_COLUMN, UP
+from nrtqc_diff.data_mode import (
+    CAST_PASS_COLUMN,
+    MIXED,
+    MIXED_BY_COLUMN,
+    PASS_REASON_COLUMN,
+    PASS_REASONS,
+    PASS_SEVERITY_COLUMN,
+    UP,
+)
 from nrtqc_diff.flags import (
     STATUSES,
     is_one_of,
@@ -32,8 +40,12 @@ from nrtqc_diff.flags import (
 #: ctddump's per-profile pass marks, in the order the tables show them.
 CAST_PASSES: List[str] = ["down", UP, MIXED]
 
-#: ctddump's tests for a mixed profile, in the order ``mixed_by`` joins them.
-MIXED_TESTS: List[str] = ["stored", "repeat", "zigzag"]
+#: ctddump's tests for a mixed profile, in the order ``mixed_by`` joins them:
+#: the first three since 0.41, ``branches`` and ``dense`` since 0.42.
+MIXED_TESTS: List[str] = ["stored", "repeat", "zigzag", "branches", "dense"]
+
+#: ctddump's severities (0.42 on), in the order the tables show them.
+PASS_SEVERITIES: List[str] = ["error", "warning"]
 
 #: The settings and counts of ``markpass``'s summary
 #: (``clean/markpass/<stem>.summary.tsv``), as written there.
@@ -46,6 +58,17 @@ MARKPASS_SETTINGS: List[str] = [
     "zigzag_min_offset",
     "zigzag_min_run",
     "zigzag_max_smoothness",
+    "branches_trend_levels",
+    "branches_window",
+    "branches_step",
+    "branches_min_levels",
+    "branches_min_sep",
+    "branches_max_ratio",
+    "branches_min_switch",
+    "dense_min_ratio",
+    "dense_min_irregularity",
+    "dense_min_levels",
+    "dense_min_profiles",
 ]
 MARKPASS_COUNTS: List[str] = [
     "n_profiles",
@@ -55,7 +78,11 @@ MARKPASS_COUNTS: List[str] = [
     "n_stored",
     "n_repeat",
     "n_zigzag",
+    "n_branches",
+    "n_dense",
     "n_platforms",
+    "n_error",
+    "n_warning",
 ]
 
 #: Bins of the measures ``markpass`` lists per profile: the longest
@@ -132,8 +159,9 @@ def pass_platform_table(profiles: pl.DataFrame) -> pl.DataFrame:
     :param profiles: The classified profiles, datasets stacked.
     :return: One row per dataset and platform: ``n_profiles`` (all of the
              platform's), ``n_up``, ``n_mixed`` and the mixed ones per test
-             (``n_stored``, ``n_repeat``, ``n_zigzag``), with the first and
-             last date of the marked ones; sorted by marked profiles.
+             (``n_stored`` to ``n_dense``), ctddump's errors and warnings
+             (``n_error``, ``n_warning``, zero before 0.42), with the first
+             and last date of the marked ones; sorted by marked profiles.
              Empty without marks.
     """
     if not has_pass_marks(profiles):
@@ -150,6 +178,16 @@ def pass_platform_table(profiles: pl.DataFrame) -> pl.DataFrame:
         *[
             (mixed & _has_test(t)).sum().cast(pl.Int64).alias(f"n_{t}")
             for t in MIXED_TESTS
+        ],
+        *[
+            (
+                (pl.col(PASS_SEVERITY_COLUMN) == severity).fill_null(False).sum()
+                if PASS_SEVERITY_COLUMN in profiles.columns
+                else pl.lit(0)
+            )
+            .cast(pl.Int64)
+            .alias(f"n_{severity}")
+            for severity in PASS_SEVERITIES
         ],
     ]
     if when is not None:
@@ -169,6 +207,59 @@ def pass_platform_table(profiles: pl.DataFrame) -> pl.DataFrame:
         .with_columns((pl.col("n_up") + pl.col("n_mixed")).alias("_marked"))
         .sort("dataset_id", "_marked", "platform_code", descending=[False, True, False])
         .drop("_marked")
+    )
+
+
+def pass_severity_table(profiles: pl.DataFrame) -> pl.DataFrame:
+    """
+    The profiles ctddump calls an error or a warning, per dataset, by pass
+    mark and reason: whether the file's direction marks describe the
+    profile's passes (ctddump 0.42 on).
+
+    The reason is ctddump's ``+`` joined codes as written, so a profile
+    counts once; the page splits them when it needs a code alone.
+
+    :param profiles: The classified profiles, datasets stacked.
+    :return: One row per dataset, ``pass_severity``, ``cast_pass`` and
+             ``pass_reason``: ``n_profiles``, ``n_obs``, ``n_platforms``;
+             empty when no profile has a severity.
+    """
+    if (
+        PASS_SEVERITY_COLUMN not in profiles.columns
+        or profiles[PASS_SEVERITY_COLUMN].is_null().all()
+    ):
+        return pl.DataFrame()
+    severity = {s: i for i, s in enumerate(PASS_SEVERITIES)}
+    passes = {p: i for i, p in enumerate(CAST_PASSES)}
+    return (
+        profiles.filter(pl.col(PASS_SEVERITY_COLUMN).is_not_null())
+        .group_by(
+            *_DATASET_COLUMNS,
+            PASS_SEVERITY_COLUMN,
+            CAST_PASS_COLUMN,
+            PASS_REASON_COLUMN,
+        )
+        .agg(
+            pl.len().cast(pl.Int64).alias("n_profiles"),
+            pl.col("n_obs").sum().cast(pl.Int64).alias("n_obs"),
+            pl.col("platform_code").n_unique().cast(pl.Int64).alias("n_platforms"),
+        )
+        .with_columns(
+            pl.col(PASS_SEVERITY_COLUMN)
+            .replace_strict(severity, default=len(severity))
+            .alias("_severity"),
+            pl.col(CAST_PASS_COLUMN)
+            .replace_strict(passes, default=len(passes))
+            .alias("_pass"),
+        )
+        .sort(
+            "dataset_id",
+            "_severity",
+            "_pass",
+            "n_profiles",
+            descending=[False, False, False, True],
+        )
+        .drop("_severity", "_pass")
     )
 
 
@@ -511,6 +602,8 @@ def pass_rules() -> Dict[str, Any]:
     return {
         "cast_passes": CAST_PASSES,
         "mixed_tests": MIXED_TESTS,
+        "severities": PASS_SEVERITIES,
+        "reasons": PASS_REASONS,
         "measure_bins": MEASURE_BINS,
         "pair_keys": PAIR_KEYS,
     }

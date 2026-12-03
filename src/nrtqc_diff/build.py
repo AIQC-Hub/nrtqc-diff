@@ -17,7 +17,7 @@ collected in between is one row per profile, which is small.
 import json
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import polars as pl
 
@@ -29,6 +29,9 @@ from nrtqc_diff.data_mode import (
     LAND,
     MIXED_BY_COLUMN,
     MIXED_TESTS,
+    PASS_REASON_COLUMN,
+    PASS_REASONS,
+    PASS_SEVERITY_COLUMN,
     PUBLISHED_GROUPS,
     input_only_share,
     is_delayed,
@@ -58,7 +61,7 @@ from nrtqc_diff.flags import (
 #: columns, file names or catalog fields, and a deploy carrying data from
 #: before that change stops instead of rendering a site against files that no
 #: longer match. `scripts/data_release.py` is what compares the two.
-DATA_FORMAT: int = 6
+DATA_FORMAT: int = 7
 
 #: The published profile column naming the variables whose flags put the
 #: profile in estimated delayed mode, comma separated, or null.
@@ -75,6 +78,17 @@ OPTIONAL_PROFILE_COLUMNS: List[str] = [
     "latitude",
     "filename",
 ]
+
+#: ctddump's per-profile pass columns, copied when present (null otherwise).
+PASS_COLUMNS: Tuple[str, ...] = (
+    CAST_PASS_COLUMN,
+    MIXED_BY_COLUMN,
+    PASS_SEVERITY_COLUMN,
+    PASS_REASON_COLUMN,
+)
+
+#: ctddump's source order columns (0.42 on), copied to the observation files.
+SOURCE_ORDER_COLUMNS: Tuple[str, ...] = ("src_profile_no", "src_observation_no")
 
 #: The per-profile column saying whether the trimming rule keeps it. Internal
 #: to the build: it is dropped before ``profiles.parquet`` is written.
@@ -310,10 +324,7 @@ def _profile_summary(
         on_land = pl.lit(False)
     # Taken as stored and cast after collecting: a cast ahead of first()
     # inside the aggregation makes polars materialise every group.
-    if CAST_PASS_COLUMN in names:
-        aggregations += [pl.col(CAST_PASS_COLUMN).first()]
-        if MIXED_BY_COLUMN in names:
-            aggregations += [pl.col(MIXED_BY_COLUMN).first()]
+    aggregations += [pl.col(name).first() for name in PASS_COLUMNS if name in names]
     passes = pass_group(pl.col(CAST_PASS_COLUMN))
     apart = on_land | passes.is_not_null()
 
@@ -360,11 +371,13 @@ def _profile_summary(
 
 def _with_pass_columns(profiles: pl.DataFrame) -> pl.DataFrame:
     """
-    ``cast_pass`` and ``mixed_by`` as text, null for an input without them
-    (ctddump before 0.41), so the published schema is the same either way.
+    ctddump's pass columns (:data:`PASS_COLUMNS`) as text, null for an
+    input without them (``cast_pass`` and ``mixed_by`` before ctddump 0.41,
+    the severity and reason before 0.42), so the published schema is the
+    same either way. An empty severity or reason, ctddump's "none", is null.
 
     :param profiles: The collected per-profile frame.
-    :return: The frame with both columns.
+    :return: The frame with every pass column.
     """
     return profiles.with_columns(
         [
@@ -374,6 +387,16 @@ def _with_pass_columns(profiles: pl.DataFrame) -> pl.DataFrame:
                 else pl.lit(None, dtype=pl.Utf8)
             ).alias(name)
             for name in (CAST_PASS_COLUMN, MIXED_BY_COLUMN)
+        ]
+        + [
+            (
+                pl.when(pl.col(name).cast(pl.Utf8) != "").then(
+                    pl.col(name).cast(pl.Utf8)
+                )
+                if name in profiles.columns
+                else pl.lit(None, dtype=pl.Utf8)
+            ).alias(name)
+            for name in (PASS_SEVERITY_COLUMN, PASS_REASON_COLUMN)
         ]
     )
 
@@ -486,10 +509,20 @@ def _observation_frame(
     # derivable from the first, but only with the configured values in hand.
     columns += [pl.col(name).cast(pl.Utf8) for name in config.data_mode.columns]
     columns.append(is_delayed(config.data_mode).alias(DELAYED_COLUMN))
+    # Where each level sits in its record as the source file stores it
+    # (ctddump 0.42 on), null before: the Values page joins the levels in
+    # that order when it has it.
+    names = scan.collect_schema().names()
+    columns += [
+        (
+            pl.col(name).cast(pl.Int32)
+            if name in names
+            else pl.lit(None, dtype=pl.Int32).alias(name)
+        )
+        for name in SOURCE_ORDER_COLUMNS
+    ]
 
-    items = item_columns(
-        scan.collect_schema().names(), [v.name for v in config.variables]
-    )
+    items = item_columns(names, [v.name for v in config.variables])
     columns += [pl.col(name).cast(pl.Int32, strict=False) for name in items]
 
     return scan.select(columns)
@@ -512,7 +545,9 @@ def _profile_frame(
     columns say even for a dataset filed whole under one group.
     ``cast_pass`` and ``mixed_by`` are ctddump's pass mark and, for a
     profile with several passes, the tests that found them (null before
-    ctddump 0.41).
+    ctddump 0.41); ``pass_severity`` and ``pass_reason`` whether the file's
+    direction marks describe those passes (null before 0.42, and for a
+    profile ctddump finds nothing to say about).
 
     :param kept: The rows of :func:`_profile_summary` the trimming rule keeps.
     :param spec: The dataset being built.
@@ -547,7 +582,8 @@ def _profile_frame(
             ["dataset_id", "region", "product", "profile_id"]
             + PROFILE_KEYS
             + present
-            + ["data_mode", ESTIMATED_COLUMN, CAST_PASS_COLUMN, MIXED_BY_COLUMN]
+            + ["data_mode", ESTIMATED_COLUMN]
+            + list(PASS_COLUMNS)
             + ["n_obs", "n_obs_delayed", "n_obs_unknown", "n_disagree"]
             + [
                 column
@@ -634,6 +670,9 @@ def _catalog(config: BuildConfig, entries: List[Dict[str, Any]]) -> Dict[str, An
             "cast_pass_column": CAST_PASS_COLUMN,
             "mixed_by_column": MIXED_BY_COLUMN,
             "mixed_tests": MIXED_TESTS,
+            "pass_severity_column": PASS_SEVERITY_COLUMN,
+            "pass_reason_column": PASS_REASON_COLUMN,
+            "pass_reasons": PASS_REASONS,
         },
         "data_modes": PUBLISHED_GROUPS,
         "regions": regions,

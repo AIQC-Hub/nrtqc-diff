@@ -109,13 +109,13 @@ analyses:
 # metadata (`sci:doi`) for the products. See docs/ANALYSES.md.
 provenance:
   note: >-
-    The whole chain was rerun with ctddump 0.41.0, from the per-file NetCDF
+    The whole chain was rerun with ctddump 0.42.0, from the per-file NetCDF
     to Parquet conversion on, then seastamp and nrtqclib. The products'
     download date is taken from the downloaded files' timestamps.
   tools:
     - name: ctddump
-      version: "0.41.0"
-      doi: 10.5281/zenodo.24091418
+      version: "0.42.0"
+      doi: 10.5281/zenodo.24760089
     - name: seastamp
       version: "0.19.1"
       doi: 10.5281/zenodo.24094203
@@ -129,23 +129,23 @@ provenance:
   nrtqclib_config: ../data/config/nrt_qc_config.yaml
   # ctddump's region boxes (its step 4, `filter`), which no ctddump report
   # records: a profile is kept inside an `include` box and outside every
-  # `exclude` box, edges included. Copied from ctddump 0.41.0's
+  # `exclude` box, edges included. Copied from ctddump 0.42.0's
   # scripts/clean_data.sh (filter_box_arctic, _baltic, _mediterranean).
   # `analyse` publishes them in meta.json and counts the profiles of each
   # dataset outside its region, which should be none.
   regions:
     - region: Arctic Ocean
-      source: ctddump 0.41.0, scripts/clean_data.sh
+      source: ctddump 0.42.0, scripts/clean_data.sh
       include:
         - {min_lon: -180, max_lon: 180, min_lat: 60, max_lat: 90}
     - region: Baltic Sea
-      source: ctddump 0.41.0, scripts/clean_data.sh
+      source: ctddump 0.42.0, scripts/clean_data.sh
       include:
         - {min_lon: 6, max_lon: 30, min_lat: 53, max_lat: 66}
       exclude:
         - {min_lon: 6, max_lon: 15, min_lat: 60, max_lat: 66}
     - region: Mediterranean Sea
-      source: ctddump 0.41.0, scripts/clean_data.sh
+      source: ctddump 0.42.0, scripts/clean_data.sh
       include:
         - {min_lon: -5.61, max_lon: 35.567, min_lat: 28.378, max_lat: 45.755}
       exclude:

@@ -414,11 +414,12 @@ export function pressureRange(rows) {
 /**
  * The column a profile's levels are joined in, on the Values page.
  *
- * `src_observation_no` is the level's place in the record as the source file
- * stored it, which ctddump keeps from its next release on. Until then the
- * only order there is is `observation_no`, which ctddump numbers after
- * sorting by pressure. Asked of the rows rather than of the catalog, so the
- * page follows whichever data it is given.
+ * `src_observation_no` is the level's place in its record as the source file
+ * stored it, which ctddump keeps from 0.42 on, with the record in
+ * `src_profile_no`. Before that the only order there is is
+ * `observation_no`, which ctddump numbers after sorting by pressure. Asked
+ * of the rows rather than of the catalog, so the page follows whichever data
+ * it is given.
  *
  * @param {Array<object>} rows the profile's observations.
  * @returns {string} `src_observation_no` or `observation_no`.
@@ -445,6 +446,11 @@ export function levelOrderColumn(rows) {
  * passes are read by holding temperature against salinity at the same depth,
  * so zooming into a few decibars of one has to zoom the other with it.
  *
+ * In the stored order, a profile joined from several records of the file is
+ * drawn record by record, in the order of their numbers, with a break in the
+ * line between two records: the order inside a record is the file's, the
+ * order between records is not.
+ *
  * @param {Array<object>} rows the profile's observations, any order.
  * @param {object} options
  * @param {Array<object>} options.variables the `variables` array of
@@ -458,10 +464,31 @@ export async function valuesPlot(rows, options) {
   const node = document.createElement("div");
   node.className = "nq-plot nq-values-plot";
 
-  const ordered = [...rows].sort((a, b) => Number(a[order]) - Number(b[order]));
+  const stored = order === "src_observation_no";
+  const record = (row) => (stored ? Number(row.src_profile_no) : 0);
+  const ordered = [...rows].sort(
+    (a, b) => record(a) - record(b) || Number(a[order]) - Number(b[order])
+  );
+  const records = new Set(ordered.map(record)).size;
   const series = variables.map((variable) =>
     ordered.filter((row) => Number.isFinite(row[variable.name]) && Number.isFinite(row.pres))
   );
+  // A level's place in words for the hover box; the record only when the
+  // profile joins more than one.
+  const place = (row) =>
+    stored && records > 1
+      ? `record ${row.src_profile_no}, level ${row[order]}`
+      : `level ${row[order]}`;
+  // The values of one column, with a gap between two records so the line
+  // does not join them.
+  const column = (levels, value) => {
+    const out = [];
+    levels.forEach((row, at) => {
+      if (at > 0 && record(row) !== record(levels[at - 1])) out.push(null);
+      out.push(value(row));
+    });
+    return out;
+  };
   if (series.every((levels) => levels.length === 0)) {
     node.textContent = "No measurements in this profile.";
     node.classList.add("nq-empty");
@@ -495,9 +522,10 @@ export async function valuesPlot(rows, options) {
     const levels = series[index];
     const start = index * (width + gap);
     traces.push({
-      x: levels.map((row) => row[variable.name]),
-      y: levels.map((row) => row.pres),
-      customdata: levels.map((row) => row[order]),
+      x: column(levels, (row) => row[variable.name]),
+      y: column(levels, (row) => row.pres),
+      customdata: column(levels, place),
+      connectgaps: false,
       xaxis: axisName(index),
       yaxis: "y",
       type: "scatter",
@@ -513,7 +541,7 @@ export async function valuesPlot(rows, options) {
       },
       hovertemplate:
         `<b>${variable.label} %{x:.3f}</b> ${variable.unit ?? ""}<br>` +
-        `pressure %{y:.1f} db, level %{customdata}` +
+        "pressure %{y:.1f} db, %{customdata}" +
         "<extra></extra>",
     });
     layout[layoutName(index)] = {
@@ -581,7 +609,9 @@ function fitValuesToDepth(Plotly, node, columns) {
     const update = {};
     for (const { axis, x, y } of columns) {
       if (keys.some((key) => key.startsWith(`${axis}.`))) continue;
-      const visible = x.filter((_, index) => y[index] >= low && y[index] <= high);
+      const visible = x.filter(
+        (_, index) => Number.isFinite(y[index]) && y[index] >= low && y[index] <= high
+      );
       const { minallowed, maxallowed } = axisBounds(visible);
       if (minallowed === undefined) continue;
       const limits = node._fullLayout[axis];

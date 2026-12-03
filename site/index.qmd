@@ -189,7 +189,8 @@ profile_fetch = profile_row
       dataModes: catalog.data_modes,
       datasetMode: entry.data_mode,
       variables: catalog.variables,
-      mixedTests: catalog.data_mode?.mixed_tests
+      mixedTests: catalog.data_mode?.mixed_tests,
+      passReasons: catalog.data_mode?.pass_reasons
     })
   );
   // The colour key rides at the top of this panel, above the markers it
@@ -355,7 +356,8 @@ profile_fetch = profile_row
       dataModes: catalog.data_modes,
       datasetMode: entry.data_mode,
       variables: catalog.variables,
-      mixedTests: catalog.data_mode?.mixed_tests
+      mixedTests: catalog.data_mode?.mixed_tests,
+      passReasons: catalog.data_mode?.pass_reasons
     })
   );
   const row = document.createElement("div");
@@ -512,7 +514,8 @@ profile_fetch = profile_row
       dataModes: catalog.data_modes,
       datasetMode: entry.data_mode,
       variables: catalog.variables,
-      mixedTests: catalog.data_mode?.mixed_tests
+      mixedTests: catalog.data_mode?.mixed_tests,
+      passReasons: catalog.data_mode?.pass_reasons
     })
   );
   // Which order the line follows, said every time, because it decides what
@@ -522,8 +525,11 @@ profile_fetch = profile_row
   box.appendChild(
     order === "src_observation_no"
       ? htl.html`<p class="nq-note">Levels joined in the order the input
-          file stored them (<code>src_observation_no</code>).
-          No QC flags are drawn on this page.</p>`
+          file stored them (<code>src_observation_no</code>), record by record
+          when the profile joins several. A cast that turns shows as a line
+          going down and back up; passes the producer merged and sorted
+          before writing the file still show as a line jumping between two
+          curves. No QC flags are drawn on this page.</p>`
       : htl.html`<p class="nq-note">Levels joined in pressure order
           (<code>observation_no</code>, numbered by ctddump
           after sorting by pressure), so a cast that turns is not shown as

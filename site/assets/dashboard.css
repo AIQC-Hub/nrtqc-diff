@@ -597,6 +597,18 @@
   color: var(--nq-muted);
 }
 
+/* ctddump's pass error or warning: in words like every other fact, with a
+   colour on its name so that it is not read past. */
+.nq-fact.is-error dt {
+  color: #b02a37;
+  font-weight: 600;
+}
+
+.nq-fact.is-warning dt {
+  color: #9a6700;
+  font-weight: 600;
+}
+
 /* ---------------------------------------------------------------- plots --- */
 
 /* The panel is the colour key, then the plots under it, and the plots take
