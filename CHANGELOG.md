@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.1] - 2026-12-03
+
+### Fixed
+
+- **The Analyses pages refused their tables:** 0.23.0's `analyse` writes
+  `analyses_format` 18, but `analyses.js` still read 17, so every Analyses
+  page said the tables were of another format. The site now reads 18, and
+  a test keeps the two equal. The data release (`data-2026-12-03`) is
+  unchanged.
+
 ## [0.23.0] - 2026-12-03
 
 ### Added
