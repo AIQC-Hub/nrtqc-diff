@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-03
+
 ### Added
 
 - **Pass errors and warnings** (`data_format` 7): ctddump 0.42's
