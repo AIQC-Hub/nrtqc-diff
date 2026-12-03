@@ -123,10 +123,11 @@ UPCAST_SETTING_COLUMNS: List[str] = [
     "min_upcast_dbar",
 ]
 
-#: The marks of the in situ format's ``DIRECTION`` variable, as ctddump 0.39
-#: reads them: ``A`` ascending, ``D`` descending, ``U`` unknown, and ``none``
-#: for a fill value or a file without the variable (empty in the reports).
-DIRECTION_MARKS: List[str] = ["A", "D", "U", "none"]
+#: The marks of the in situ format's ``DIRECTION`` variable, as ctddump
+#: reads them: ``A`` ascending, ``D`` descending, ``U`` unknown, ``fill``
+#: for a fill value and ``none`` for a file without the variable. Before
+#: 0.42 the reports wrote both of the last two empty, read here as ``none``.
+DIRECTION_MARKS: List[str] = ["A", "D", "U", "fill", "none"]
 
 #: How a record is stored, by ctddump 0.39's ``direction.tsv``: its last
 #: pressure deeper than its first (``down``), shallower (``up``), equal or a
@@ -1118,6 +1119,56 @@ def direction_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     return _concat(frames)
 
 
+def direction_file_table(config: BuildConfig, reports: str) -> pl.DataFrame:
+    """
+    The source files with and without a ``DIRECTION`` variable, and their
+    records by mark, per dataset, from ctddump 0.42's
+    ``convert/upcast/<stem>.direction_files.tsv``.
+
+    Whole files, before the region and QC filters, as ``direction.tsv``. A
+    product whose files have no variable at all is a fact of the product,
+    which the page says once rather than on each of its profiles.
+
+    :param config: The build configuration.
+    :param reports: The ctddump ``report`` directory.
+    :return: One row per dataset: ``n_files``, ``n_files_with``,
+             ``n_files_without``, ``n_records`` and the records by mark
+             (``n_a``, ``n_d``, ``n_u``, ``n_fill``, ``n_none``); empty
+             before 0.42.
+    """
+    counts = ["n_records", "n_a", "n_d", "n_u", "n_fill", "n_none"]
+    frames = []
+    for spec in _sourced(config):
+        path = os.path.join(
+            reports, "convert", "upcast", f"{spec.source}.direction_files.tsv"
+        )
+        if not os.path.isfile(path):
+            continue
+        table = _read_tsv(path)
+        if not table.height:
+            continue
+        files = table.group_by("filename").agg(
+            (pl.col("direction_variable").str.strip_chars() == "yes")
+            .any()
+            .alias("with")
+        )
+        totals = table.select(
+            [_number(c).cast(pl.Int64).sum().alias(c) for c in counts]
+        )
+        frames.append(
+            pl.DataFrame(
+                {
+                    "n_files": [files.height],
+                    "n_files_with": [int(files["with"].sum())],
+                    "n_files_without": [int((~files["with"]).sum())],
+                }
+            )
+            .hstack(totals)
+            .select(_label_columns(spec) + [pl.all()])
+        )
+    return _concat(frames)
+
+
 def upcast_settings(config: BuildConfig, reports: str) -> Dict[str, Dict[str, Any]]:
     """
     The settings ``markpres``'s upcast check ran with, per dataset, from
@@ -1975,6 +2026,7 @@ def report_tables(config: BuildConfig) -> Dict[str, pl.DataFrame]:
         tables["upcast_settings"] = upcast_settings_table(config, spec.ctddump_reports)
         tables["upcast_platforms"] = upcast_platform_table(config, spec.ctddump_reports)
         tables["direction_marks"] = direction_table(config, spec.ctddump_reports)
+        tables["direction_files"] = direction_file_table(config, spec.ctddump_reports)
     if spec is not None and spec.ctddump_headers:
         tables["conversion_file_data_mode"] = header_data_mode_table(
             config, spec.ctddump_headers

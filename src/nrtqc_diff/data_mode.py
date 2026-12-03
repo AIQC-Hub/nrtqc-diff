@@ -101,8 +101,16 @@ ESTIMATED_DELAYED: str = "estimated_delayed"
 #: profile: ``down``, ``up`` or ``mixed``.
 CAST_PASS_COLUMN: str = "cast_pass"
 #: For a ``mixed`` profile, the ctddump tests that found it, ``+`` joined in
-#: the order ``stored``, ``repeat``, ``zigzag``; empty otherwise.
+#: the order ``stored``, ``repeat``, ``zigzag``, ``branches``, ``dense``;
+#: empty otherwise.
 MIXED_BY_COLUMN: str = "mixed_by"
+#: ctddump's judgement (0.42 or later) of whether the file describes the
+#: profile's passes, constant within a profile: ``error`` (every ``mixed``
+#: profile), ``warning``, or empty.
+PASS_SEVERITY_COLUMN: str = "pass_severity"
+#: Why, as ctddump's codes joined with ``+`` (:data:`PASS_REASONS`); empty
+#: with no severity.
+PASS_REASON_COLUMN: str = "pass_reason"
 #: Two or more passes in one profile (ctddump's ``mixed``): kept whole, not
 #: repaired. A group the site publishes, decided after land and before the
 #: data modes; the key is ctddump's value.
@@ -115,6 +123,20 @@ MIXED_TESTS: Dict[str, str] = {
     "stored": "stored order",
     "repeat": "repeated pressures",
     "zigzag": "interleaved passes",
+    "branches": "two branches",
+    "dense": "dense passes",
+}
+#: ctddump's codes in ``pass_reason``, with the words the site uses. The same
+#: code can be an error (on a ``mixed`` profile) or a warning (on a ``down``
+#: or ``up`` one): the severity says which.
+PASS_REASONS: Dict[str, str] = {
+    "no_variable": "the file has no direction variable",
+    "fill": "the direction mark is a fill value",
+    "unknown": "the direction mark is unknown (U)",
+    "one_mark": "one direction mark for several passes",
+    "several_marks": "several direction marks",
+    "against_order": "the direction mark is against the stored order",
+    "up_unmarked": "an upcast with no direction mark",
 }
 
 

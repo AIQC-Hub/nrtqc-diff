@@ -347,7 +347,7 @@ earlier: it looks like the upcast of that cast, stored sorted by depth.
 
 ```{ojs}
 marks = meta ? app.loadAnalysisTable("direction_marks") : null
-markKeys = ["A", "D", "U", "none"]
+markKeys = ["A", "D", "U", "fill", "none"]
 markRows = marks
   ? [...new Set(marks.map((r) => r.dataset_id))].map((id) => {
       const mine = marks.filter((r) => r.dataset_id === id);
@@ -360,12 +360,12 @@ markRows = marks
       return row;
     }).sort(byDataset)
   : []
-markLabel = ({ A: "A", D: "D", U: "U", none: "No mark" })
+markLabel = ({ A: "A", D: "D", U: "U", fill: "Fill value", none: "No variable" })
 countShare = (v, whole) => whole ? `${app.formatCount(v)} (${app.formatSmallShare(v, whole)})` : app.formatCount(v)
 meta && marks ? table(markRows, [
   { key: "dataset_id", label: "Product", align: "left", format: name },
   { key: "total", label: "Records", title: "Every record of the product's files" },
-  ...markKeys.map((k) => ({ key: k, label: markLabel[k], title: k === "none" ? "Records with a fill value, or in a file without DIRECTION" : `Records marked ${k}` })),
+  ...markKeys.map((k) => ({ key: k, label: markLabel[k], title: k === "none" ? "Records in a file without DIRECTION (and, before ctddump 0.42, with a fill value)" : k === "fill" ? "Records whose DIRECTION cell is a fill value" : `Records marked ${k}` })),
   { key: "a_down", label: "A stored down", title: "Records marked A whose last pressure is deeper than their first: the mark against the stored order, not a wrong mark", format: (v, r) => countShare(v, r.A) },
   { key: "a_up", label: "A stored up", title: "Records marked A whose last pressure is shallower than their first", format: (v, r) => countShare(v, r.A) },
   { key: "d_up", label: "D stored up", title: "Records marked D whose last pressure is shallower than their first", format: (v, r) => countShare(v, r.D) }

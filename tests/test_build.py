@@ -482,6 +482,51 @@ class TestDataMode:
         assert keys[-3:] == [LAND, MIXED, UP]
         assert catalog["data_mode"]["mixed_tests"]["zigzag"] == "interleaved passes"
 
+    def test_pass_severity_reason_and_source_order_are_published(
+        self, tmp_path, nrt_qc_frame
+    ):
+        """ctddump 0.42's severity and reason reach profiles.parquet, empty
+        ones as null, and the source order columns reach the observations."""
+        frame = nrt_qc_frame.with_columns(
+            pl.when(pl.col("platform_code") == "AGREE")
+            .then(pl.lit("mixed"))
+            .otherwise(pl.lit("down"))
+            .alias("cast_pass"),
+            pl.when(pl.col("platform_code") == "AGREE")
+            .then(pl.lit("branches+dense"))
+            .otherwise(pl.lit(""))
+            .alias("mixed_by"),
+            pl.when(pl.col("platform_code") == "AGREE")
+            .then(pl.lit("error"))
+            .otherwise(pl.lit(""))
+            .alias("pass_severity"),
+            pl.when(pl.col("platform_code") == "AGREE")
+            .then(pl.lit("no_variable"))
+            .otherwise(pl.lit(""))
+            .alias("pass_reason"),
+            pl.lit(7, dtype=pl.UInt32).alias("src_profile_no"),
+            (pl.col("observation_no").cast(pl.UInt32) + 10).alias("src_observation_no"),
+        )
+        catalog = build_site_data(_single_dataset_config(tmp_path, frame))
+        profiles = pl.read_parquet(tmp_path / "out" / "profiles.parquet")
+        marked = profiles.filter(pl.col("platform_code") == "AGREE")
+        assert marked["pass_severity"].item() == "error"
+        assert marked["pass_reason"].item() == "no_variable"
+        rest = profiles.filter(pl.col("platform_code") != "AGREE")
+        assert rest["pass_severity"].null_count() == rest.height
+        assert rest["pass_reason"].null_count() == rest.height
+        observations = pl.read_parquet(tmp_path / "out" / "obs" / "one.parquet")
+        assert observations["src_profile_no"].unique().to_list() == [7]
+        assert (
+            observations["src_observation_no"] == observations["observation_no"] + 10
+        ).all()
+        rule = catalog["data_mode"]
+        assert rule["pass_reason_column"] == "pass_reason"
+        assert (
+            rule["pass_reasons"]["no_variable"] == "the file has no direction variable"
+        )
+        assert rule["mixed_tests"]["dense"] == "dense passes"
+
     def test_an_input_without_pass_marks_has_no_pass_groups(
         self, tmp_path, nrt_qc_frame
     ):
@@ -489,6 +534,9 @@ class TestDataMode:
         profiles = pl.read_parquet(tmp_path / "out" / "profiles.parquet")
         assert profiles["cast_pass"].null_count() == profiles.height
         assert profiles["mixed_by"].null_count() == profiles.height
+        assert profiles["pass_severity"].null_count() == profiles.height
+        observations = pl.read_parquet(tmp_path / "out" / "obs" / "one.parquet")
+        assert observations["src_observation_no"].null_count() == observations.height
         assert not profiles["data_mode"].is_in([MIXED, UP]).any()
         modes = catalog["regions"][0]["products"][0]["datasets"][0]["modes"]
         assert modes[MIXED]["n_profiles_total"] == 0

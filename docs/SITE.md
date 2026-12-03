@@ -150,7 +150,8 @@ decides when that happens.
 Every page opens on the same line of **profile facts** (`profileFacts`): the
 profile id, its platform and how many profiles of that platform the product
 published, the product, the time, the position, the pressure range, the
-number of observations, the data mode group and the input file. The group
+number of observations, the data mode group, ctddump's pass error or
+warning when it has one, and the input file. The group
 says why: how many observations are delayed or have no mode, or that the
 configuration set it for the whole product. Everything about the cast that is
 not QC, so a reader on either page knows which one they are looking at
@@ -160,6 +161,15 @@ file name are what say where a profile came from. A fact whose column the
 build did not copy is left out rather than shown empty. The Plots panel takes
 the pressure range from the observations it has fetched; the Tables panel
 draws none, so it asks `profilePressureRange`.
+
+The **pass error or warning** is ctddump's judgement (0.42 on) of whether
+the file's direction marks describe the profile's passes: every merged
+profile is an error, and the reason, in words from `pass_reasons` in the
+catalog, says how the file fails it, the worst being a file with no
+`DIRECTION` variable at all. Its name is coloured, red for an error and
+amber for a warning, so that a reader does not take it for one more fact
+about the cast. It sits beside the group because the group says what the
+profile is, and this says whether a user of the file could have known.
 
 The **colour key** (`statusLegend`) heads that same panel, above the markers
 it explains, so no card is spent on it and nothing pushes it off the screen.
@@ -265,10 +275,16 @@ of any observation.
 The order the levels are joined in decides what the line can show, so a note
 above the figure names it. It is `src_observation_no`, the level's place in
 the record as the input file stored it, when the observations carry that
-column, and `observation_no` otherwise (`levelOrderColumn`). ctddump up to
-0.41 numbers `observation_no` after sorting by pressure and drops the stored
-order, so today the line follows pressure: a merge the sort interleaved
-shows, but a cast that turns does not.
+column, and `observation_no` otherwise (`levelOrderColumn`). ctddump keeps
+the stored order from 0.42 on; before, `observation_no` was numbered after
+sorting by pressure and was all there was, so the line followed pressure: a
+merge the sort interleaved showed, but a cast that turns did not. In the
+stored order a profile joined from several records is drawn record by
+record (`src_profile_no`), with a break in the line between two records,
+because the order inside a record is the file's and the order between them
+is not. A producer that merged and sorted its passes before writing the
+file (LCLJ in the Arctic regional product) stored them sorted, so even the
+stored order shows those as a line jumping between two curves.
 
 The Plots and Values pages draw the same observations, so they are fetched
 once, in `profile_fetch`, for both. The cell hands over the promise inside an

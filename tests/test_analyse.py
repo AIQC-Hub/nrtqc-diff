@@ -185,7 +185,16 @@ def analysed(tmp_path):
         "X\tD\tdown\tdown\t4\n"
         "X\tA\tup\tup\t3\n"
         "X\tA\tdown\tdown\t2\n"
-        "NRT\t\tdown\tdown\t5\n",
+        "NRT\t\tdown\tdown\t5\n"
+        "X\tfill\tdown\tdown\t1\n",
+        encoding="utf-8",
+    )
+    # ctddump 0.42's files with and without the variable.
+    (upcast / "src.direction_files.tsv").write_text(
+        "filename\tplatform_code\tdirection_variable\tn_records\tn_a\tn_d"
+        "\tn_u\tn_fill\tn_none\n"
+        "PR_CT_X\tX\tyes\t10\t5\t4\t0\t1\t0\n"
+        "PR_CT_NRT\tNRT\tno\t5\t0\t0\t0\t0\t5\n",
         encoding="utf-8",
     )
     summary = (
@@ -603,11 +612,22 @@ def test_the_direction_marks_are_read(analysed):
         ("X", "A", "down", "down"): 2,
         ("X", "A", "up", "up"): 3,
         ("X", "D", "down", "down"): 4,
+        ("X", "fill", "down", "down"): 1,
     }
-    # Platforms in order, then A, D, U, none, then stored down before up.
-    assert marks["platform_code"].to_list() == ["NRT", "X", "X", "X"]
+    # Platforms in order, then A, D, U, fill, none, then stored down before up.
+    assert marks["platform_code"].to_list() == ["NRT", "X", "X", "X", "X"]
     assert marks["stored"].to_list()[1:3] == ["down", "up"]
     assert set(marks["dataset_id"]) == {"one"}
+
+
+def test_the_files_with_and_without_a_direction_variable_are_counted(analysed):
+    files = table(analysed, "direction_files").row(0, named=True)
+    assert (files["n_files"], files["n_files_with"], files["n_files_without"]) == (
+        2,
+        1,
+        1,
+    )
+    assert (files["n_records"], files["n_fill"], files["n_none"]) == (15, 1, 5)
 
 
 def test_a_split_cast_is_unsorted_when_a_kept_record_is_listed(tmp_path):

@@ -11,6 +11,7 @@ from nrtqc_diff.passes import (
     pass_flag_tables,
     pass_platform_table,
     pass_profile_table,
+    pass_severity_table,
 )
 
 LABELS = {"region": "R", "product": "P", "label": "L"}
@@ -83,6 +84,27 @@ def test_profiles_and_platforms_are_counted_by_pass():
     # Without ctddump's marks there is nothing to count.
     unmarked = profiles.with_columns(pl.lit(None, pl.Utf8).alias("cast_pass"))
     assert pass_profile_table(unmarked).height == 0
+    # Before 0.42 there are no severities either.
+    assert by["M"]["n_error"] == 0
+    assert pass_severity_table(profiles).height == 0
+
+
+def test_errors_and_warnings_are_counted_by_reason():
+    """ctddump 0.42's severity and reason: every mixed profile an error,
+    counted per reason as written; a platform counts its errors."""
+    profiles = _profiles().with_columns(
+        pl.Series("pass_severity", [None, "warning", "error", None]),
+        pl.Series("pass_reason", [None, "up_unmarked", "no_variable", None]),
+    )
+    table = pass_severity_table(profiles)
+    assert table.select("pass_severity", "cast_pass", "pass_reason").rows() == [
+        ("error", "mixed", "no_variable"),
+        ("warning", "up", "up_unmarked"),
+    ]
+    assert table["n_profiles"].to_list() == [1, 1]
+    platforms = pass_platform_table(profiles)
+    by = {r["platform_code"]: r for r in platforms.iter_rows(named=True)}
+    assert (by["M"]["n_error"], by["D"]["n_warning"]) == (1, 1)
 
 
 def test_a_climb_is_paired_with_its_own_dive_only():

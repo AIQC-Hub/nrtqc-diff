@@ -56,6 +56,8 @@ from nrtqc_diff.data_mode import (
     MIXED,
     MIXED_BY_COLUMN,
     NRT,
+    PASS_REASON_COLUMN,
+    PASS_SEVERITY_COLUMN,
     UNKNOWN,
     UP,
     input_only_share,
@@ -88,6 +90,7 @@ from nrtqc_diff.passes import (
     pass_platform_table,
     pass_profile_table,
     pass_rules,
+    pass_severity_table,
 )
 from nrtqc_diff.reports import (
     CAST_CASES,
@@ -110,7 +113,7 @@ from nrtqc_diff.reports import (
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 17
+ANALYSES_FORMAT: int = 18
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -224,6 +227,8 @@ OPTIONAL_FIRST_COLUMNS: List[str] = [
     "latitude",
     CAST_PASS_COLUMN,
     MIXED_BY_COLUMN,
+    PASS_SEVERITY_COLUMN,
+    PASS_REASON_COLUMN,
 ]
 
 #: The kinds ctddump's ``checkpres`` lists a source profile under: its
@@ -390,6 +395,9 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     if passes.height:
         tables["passes_profiles"] = passes
         tables["passes_platforms"] = pass_platform_table(profiles)
+    severities = pass_severity_table(profiles)
+    if severities.height:
+        tables["passes_severity"] = severities
     pairs = dive_climb_pairs(profiles)
     pass_flags: Dict[str, List[pl.DataFrame]] = {}
 
@@ -628,15 +636,28 @@ def profile_summary(
 def _with_pass_columns(profiles: pl.DataFrame) -> pl.DataFrame:
     """
     ``cast_pass`` and ``mixed_by`` as text, null for an input from ctddump
-    before 0.41, which has neither.
+    before 0.41, which has neither; ``pass_severity`` and ``pass_reason``
+    likewise before 0.42, and null where ctddump leaves them empty.
     """
     return profiles.with_columns(
-        (
-            pl.col(name).cast(pl.Utf8)
-            if name in profiles.columns
-            else pl.lit(None, dtype=pl.Utf8)
-        ).alias(name)
-        for name in (CAST_PASS_COLUMN, MIXED_BY_COLUMN)
+        [
+            (
+                pl.col(name).cast(pl.Utf8)
+                if name in profiles.columns
+                else pl.lit(None, dtype=pl.Utf8)
+            ).alias(name)
+            for name in (CAST_PASS_COLUMN, MIXED_BY_COLUMN)
+        ]
+        + [
+            (
+                pl.when(pl.col(name).cast(pl.Utf8) != "").then(
+                    pl.col(name).cast(pl.Utf8)
+                )
+                if name in profiles.columns
+                else pl.lit(None, dtype=pl.Utf8)
+            ).alias(name)
+            for name in (PASS_SEVERITY_COLUMN, PASS_REASON_COLUMN)
+        ]
     )
 
 
