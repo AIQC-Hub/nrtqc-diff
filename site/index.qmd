@@ -191,7 +191,8 @@ profile_fetch = profile_row
       variables: catalog.variables,
       mixedTests: catalog.data_mode?.mixed_tests,
       passReasons: catalog.data_mode?.pass_reasons,
-      inversionReasons: catalog.inversions?.reasons
+      inversionReasons: catalog.inversions?.reasons,
+      dupReasons: catalog.links?.reasons
     })
   );
   // The colour key rides at the top of this panel, above the markers it
@@ -359,7 +360,8 @@ profile_fetch = profile_row
       variables: catalog.variables,
       mixedTests: catalog.data_mode?.mixed_tests,
       passReasons: catalog.data_mode?.pass_reasons,
-      inversionReasons: catalog.inversions?.reasons
+      inversionReasons: catalog.inversions?.reasons,
+      dupReasons: catalog.links?.reasons
     })
   );
   const row = document.createElement("div");
@@ -518,7 +520,8 @@ profile_fetch = profile_row
       variables: catalog.variables,
       mixedTests: catalog.data_mode?.mixed_tests,
       passReasons: catalog.data_mode?.pass_reasons,
-      inversionReasons: catalog.inversions?.reasons
+      inversionReasons: catalog.inversions?.reasons,
+      dupReasons: catalog.links?.reasons
     })
   );
   // Which order the line follows, said every time, because it decides what

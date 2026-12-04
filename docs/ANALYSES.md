@@ -286,6 +286,11 @@ name or columns.
 | `inversions_reasons` | dataset, `inversion_reason` | profiles with a density inversion reason (see [Density inversion reasons](#density-inversion-reasons)), their platforms and the levels nrtqclib alone flags for density inversion (`n_profiles`, `n_platforms`, `n_flagged`), and the same for the residual (`n_residual_profiles`, `n_residual_platforms`, `n_residual_flagged`) |
 | `inversions_review` | dataset, platform with a residual profile to review | those profiles (`n_profiles`), their flagged levels (`n_flagged`) and the platform's residual profiles (`n_residual`) |
 | `inversions_review_profiles` | residual profile to review | `n_good`, `n_flagged`, `share_flagged`, `n_inversions`, `inversion_median`, `density_fall`, `level_spacing`, the highest share first |
+| `linked_profiles` | dataset, `dup_reason` | ctddump's linked profiles (0.43 on, see [Linked profiles and level marks](#linked-profiles-and-level-marks)): groups, profiles linked, kept and compared (`n_kept`), left out (`n_left_out`) and their observations (`n_obs_left_out`) |
+| `linked_pairs` | dataset, reason | ctddump's `<stem>.pairs.tsv` beside `markdup`'s output: pairs, pairs of which `dedup` removed one or both (`n_dropped`), and pairs whose input flags differ at some level, per variable and in any (`n_qc_differ`) |
+| `levels_repeated` | dataset, kind (`copy`, `pres`) | levels ctddump's `obs_dup` marks as repeating an earlier level, in the profiles compared, with their profiles and platforms |
+| `levels_repeated_platforms` | dataset, platform | the 10 platforms with the most repeated levels: copies, pressure only, and their profiles |
+| `levels_bad_value` | dataset, platform, variable, input flag | levels whose source held Sea-Bird's bad value (ctddump's `bad_value`, 0.43.1 on) in the profiles compared, with their profiles |
 
 ### Where a one-sided flag sits
 
@@ -698,6 +703,37 @@ there (ctddump 0.37.2, `src/dedup.rs`), and it keeps `platform_code` and
 | `other` | Any other member: the stated rule did not hold. |
 | `none` | No member is in the output. |
 | `several` | More than one member is in the output. |
+
+From ctddump 0.43.1 on, `dedup` removes only some members of a group and
+keeps the rest, linked, and the list says which (`dup_drop`). The check is
+then against that list, and `n_removed` counts the members it drops rather
+than all but one:
+
+| `kept_by` | Rule |
+| --- | --- |
+| `as_listed` | Exactly the members not dropped are in the output. |
+| `kept_missing` | A member not dropped is missing from the output. |
+| `dropped_present` | A member dropped is in the output. |
+
+### Linked profiles and level marks
+
+ctddump 0.43.1 keeps the profiles it links as the same cast stored again
+(`record`) or under another platform code (`values`), and names the one
+that stands for each group (`dup_keep`). Every table here and every page
+reads the data with the linked profiles that do not stand for their group
+left out, so each cast is compared once (`src/nrtqc_diff/linked.py`;
+[`DATA_MODEL.md`](DATA_MODEL.md#linked-profiles-counted-once)).
+`linked_profiles` is read from nrtqclib's output as written, before that,
+and says how many were left out.
+
+The same module sets aside the flags of a level without a value, which then
+counts as no input flag everywhere: in the density inversion residual, the
+item tables and the comparisons with CORA alike. `levels_bad_value` is read
+with the flags still there, to say which producers flag Sea-Bird's marker
+as good. It counts the levels after `clean` and `dedup`, in the profiles
+compared; ctddump's own `report/convert/<stem>.bad_values.tsv` counts them
+at `convert`, before the region filter, so its numbers are larger for the
+global products.
 
 `conversion_overlap_checks` applies the same checks to the casts two NRT
 products of one region share (`n_matched_any_platform` of

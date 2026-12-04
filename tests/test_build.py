@@ -297,11 +297,16 @@ class TestDataMode:
         self, tmp_path, nrt_qc_frame
     ):
         """ctddump leaves the data mode empty at a level with no value."""
+        missing = pl.col("platform_code") == "MISSING"
+        empty = missing & (pl.col("observation_no") < 3)
+        # The flags of a level without a value are set aside, so the level
+        # that keeps its value carries the flag that publishes the profile.
         frame = nrt_qc_frame.with_columns(
-            pl.when(pl.col("platform_code") == "MISSING")
-            .then(None)
-            .otherwise(pl.col("temp"))
-            .alias("temp")
+            pl.when(empty).then(None).otherwise(pl.col("temp")).alias("temp"),
+            pl.when(missing & ~empty)
+            .then(4)
+            .otherwise(pl.col("temp_nrt_flag"))
+            .alias("temp_nrt_flag"),
         )
         build_site_data(_single_dataset_config(tmp_path, frame))
         profiles = pl.read_parquet(tmp_path / "out" / "profiles.parquet")

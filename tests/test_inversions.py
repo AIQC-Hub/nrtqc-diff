@@ -271,3 +271,16 @@ def test_the_build_publishes_the_reasons(tmp_path):
     assert reasons["F:1"] is None
     assert profiles.schema["n_inversions"] == pl.Int32
     assert catalog["inversions"]["reasons"] == INVERSION_REASONS
+
+
+def test_a_flag_on_a_missing_temperature_is_set_aside():
+    """Read in slices, each slice drops the flags of a level with no value."""
+    frame = pl.DataFrame(_profile("A", 1, _zigzag(30)))
+    assert _reasons(frame) == {"A:1": "review"}
+    blank = frame.with_columns(
+        pl.when(pl.col("temp_nrt_flag") == 4)
+        .then(None)
+        .otherwise(pl.col("temp"))
+        .alias("temp")
+    )
+    assert _reasons(blank, chunk_rows=7) == {}

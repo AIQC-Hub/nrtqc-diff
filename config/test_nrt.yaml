@@ -125,13 +125,15 @@ inversions:
 # metadata (`sci:doi`) for the products. See docs/ANALYSES.md.
 provenance:
   note: >-
-    The whole chain was rerun with ctddump 0.42.0, from the per-file NetCDF
-    to Parquet conversion on, then seastamp and nrtqclib. The products'
-    download date is taken from the downloaded files' timestamps.
+    The whole chain was rerun with ctddump 0.43.1, from the per-file NetCDF
+    to Parquet conversion on, then seastamp and nrtqclib. ctddump drops only
+    obvious duplicates and links the rest; nrtqc-diff compares each linked
+    group once. The products' download date is taken from the downloaded
+    files' timestamps.
   tools:
     - name: ctddump
-      version: "0.42.0"
-      doi: 10.5281/zenodo.24760089
+      version: "0.43.1"
+      doi: 10.5281/zenodo.24790227
     - name: seastamp
       version: "0.19.1"
       doi: 10.5281/zenodo.24094203

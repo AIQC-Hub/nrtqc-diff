@@ -38,6 +38,7 @@ import polars as pl
 
 from nrtqc_diff.config import VariableSpec
 from nrtqc_diff.flags import is_one_of, original_flag, usable_flag
+from nrtqc_diff.linked import without_missing_values
 
 #: The column the published profile and the analyses carry the reason in.
 REASON_COLUMN: str = "inversion_reason"
@@ -449,6 +450,10 @@ def inversion_reasons(
         part = part.join(keys, on=PROFILE_KEYS, how="semi")
         if not part.height:
             continue
+        # The flags of a level without a value say nothing (as in
+        # nrtqc_diff.linked.prepare), applied here to each slice: a filter
+        # ahead of the slice would stop polars slicing at the file.
+        part = without_missing_values(part.lazy(), [temp]).collect()
         flagged = part.filter(flagged_alone(temp)).select(PROFILE_KEYS).unique()
         part = part.join(flagged, on=PROFILE_KEYS, how="semi")
         if part.height:

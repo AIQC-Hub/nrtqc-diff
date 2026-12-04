@@ -204,6 +204,11 @@ def _sourced(config: BuildConfig) -> List[DatasetSpec]:
     return [spec for spec in config.datasets if spec.source]
 
 
+def _true(column: str) -> pl.Expr:
+    """A text column of ``true`` and ``false`` as a never-null boolean."""
+    return pl.col(column).cast(pl.Utf8).str.to_lowercase().eq("true").fill_null(False)
+
+
 def _read_tsv(path: str) -> pl.DataFrame:
     """
     Read one ctddump or seastamp report.
@@ -1342,7 +1347,20 @@ DUP_MATCHES: List[str] = ["confirmed", "same_time", "candidate"]
 #: of members tied on the most, the first in ``markdup``'s row order (the
 #: rule ctddump states); ``other``, any other member; ``none`` or
 #: ``several`` when no member, or more than one, reached the output.
-DUP_KEPT: List[str] = ["most_obs", "first_of_tied", "other", "none", "several"]
+#: From ctddump 0.43.1 on, the list says which members ``dedup`` drops
+#: (``dup_drop``) and the rest are kept, linked: ``as_listed`` when exactly
+#: those reached the output, ``kept_missing`` when a member not dropped is
+#: absent, ``dropped_present`` when a dropped one is there.
+DUP_KEPT: List[str] = [
+    "most_obs",
+    "first_of_tied",
+    "other",
+    "none",
+    "several",
+    "as_listed",
+    "kept_missing",
+    "dropped_present",
+]
 
 
 def _order(column: str, values: List[str]) -> pl.Expr:
@@ -1547,6 +1565,7 @@ def duplicate_checks(path: str, observations: str) -> Optional[pl.DataFrame]:
         .select(
             "dup_group",
             "n_profiles",
+            "n_removed",
             "n_platforms",
             "platforms",
             "kind",
@@ -1563,6 +1582,41 @@ def duplicate_checks(path: str, observations: str) -> Optional[pl.DataFrame]:
             "whole_degree",
         )
         .with_columns(match_class().alias("match"))
+    )
+
+
+def _kept_as_listed(
+    table: pl.DataFrame, found: pl.DataFrame, keys: List[str], types: pl.Schema
+) -> pl.DataFrame:
+    """
+    :func:`duplicate_kept` for a list that says what ``dedup`` drops
+    (``dup_drop``, ctddump 0.43.1 on): whether exactly the members not
+    dropped reached the output.
+    """
+    rows = (
+        table.select(
+            pl.col("dup_group"),
+            *[pl.col(k).cast(types[k]) for k in keys],
+            _true("dup_drop").alias("_drop"),
+        )
+        .join(found, on=keys, how="left")
+        .with_columns(pl.col("_kept").fill_null(False))
+    )
+    return (
+        rows.group_by("dup_group")
+        .agg(
+            (pl.col("_drop") & pl.col("_kept")).any().alias("_extra"),
+            (~pl.col("_drop") & ~pl.col("_kept")).any().alias("_missing"),
+        )
+        .select(
+            "dup_group",
+            pl.when(pl.col("_extra"))
+            .then(pl.lit("dropped_present"))
+            .when(pl.col("_missing"))
+            .then(pl.lit("kept_missing"))
+            .otherwise(pl.lit("as_listed"))
+            .alias("kept_by"),
+        )
     )
 
 
@@ -1602,7 +1656,10 @@ def duplicate_kept(path: str, observations: str, output: str) -> Optional[pl.Dat
         .with_columns(pl.lit(True).alias("_kept"))
         .collect(engine="streaming")
     )
-    listed = _read_tsv(path).select(
+    table = _read_tsv(path)
+    if "dup_drop" in table.columns:
+        return _kept_as_listed(table, found, keys, types)
+    listed = table.select(
         pl.col("dup_group"),
         *[pl.col(k).cast(types[k]) for k in keys],
     )
@@ -1650,18 +1707,25 @@ def _duplicate_groups(path: str) -> pl.DataFrame:
     A group is ``within`` one platform when all its profiles carry the same
     platform code; ``across`` platforms when each carries a different one;
     and ``both`` when it spans two or more platforms and at least one of
-    them reports the cast more than once. ``dedup`` keeps one profile of each
-    group, so a group of ``n`` loses ``n - 1``.
+    them reports the cast more than once. Before ctddump 0.43 ``dedup`` kept
+    one profile of each group, so a group of ``n`` lost ``n - 1``; from 0.43.1
+    on it drops only the members the list marks ``dup_drop`` and keeps the
+    rest, linked.
 
     :param path: The duplicates list ``markdup`` wrote.
-    :return: ``dup_group``, ``n_profiles``, ``n_platforms``, ``platforms``
-             (the sorted codes joined by `` + ``) and ``kind``.
+    :return: ``dup_group``, ``n_profiles``, ``n_removed``, ``n_platforms``,
+             ``platforms`` (the sorted codes joined by `` + ``) and ``kind``.
     """
+    listed = _read_tsv(path)
+    if "dup_drop" in listed.columns:
+        removed = _true("dup_drop").sum().cast(pl.Int64)
+    else:
+        removed = pl.len().cast(pl.Int64) - 1
     return (
-        _read_tsv(path)
-        .group_by("dup_group")
+        listed.group_by("dup_group")
         .agg(
             pl.len().cast(pl.Int64).alias("n_profiles"),
+            removed.alias("n_removed"),
             pl.col("platform_code").n_unique().cast(pl.Int64).alias("n_platforms"),
             pl.col("platform_code").unique().sort().str.join(" + ").alias("platforms"),
         )
@@ -1724,7 +1788,7 @@ def duplicate_kind_tables(config: BuildConfig, dups: str) -> Dict[str, pl.DataFr
         counts = [
             pl.len().cast(pl.Int64).alias("n_groups"),
             pl.col("n_profiles").sum().alias("n_profiles"),
-            (pl.col("n_profiles") - 1).sum().alias("n_removed"),
+            pl.col("n_removed").sum().alias("n_removed"),
         ]
         kinds.append(
             groups.group_by(by).agg(counts).sort(order).select(labels + [pl.all()])
@@ -1769,7 +1833,7 @@ def duplicate_kind_tables(config: BuildConfig, dups: str) -> Dict[str, pl.DataFr
                 pl.col("n_platforms").first(),
                 pl.len().cast(pl.Int64).alias("n_groups"),
                 pl.col("n_profiles").sum().alias("n_profiles"),
-                (pl.col("n_profiles") - 1).sum().alias("n_removed"),
+                pl.col("n_removed").sum().alias("n_removed"),
             )
             .sort(["n_groups", "platforms"], descending=[True, False])
             .with_row_index("rank", offset=1)

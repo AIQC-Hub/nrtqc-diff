@@ -70,6 +70,35 @@ above 1 is an anomaly, so it needs no list.
 derives both the published `{variable}_status` column and the per-profile
 counts from it.
 
+**A level without a value is `no_input_flag`,** whatever its flags say. A
+level whose temperature (or salinity) is null or NaN keeps the flag its
+producer gave it, and nrtqclib flags it too (mostly 1), so the two would
+otherwise count as agreement or disagreement about a value that is not
+there. When the data is opened, the variable's input flag, nrtqclib's flag
+and the flags of its tests (`temp_qc_spike`, not the profile tests
+`qc_*`) are set to null at such a level, in `src/nrtqc_diff/linked.py`. The
+trimming rule, the categories and every analysis then read the same thing.
+This matters most for Sea-Bird's marker for a bad value, -9.99e-29, which
+ctddump 0.43.1 sets missing: its producers mostly flag it 3 or 4, but on
+four Arctic platforms the temperature is flagged 1.
+
+## Linked profiles, counted once
+
+From ctddump 0.43.1 on, `dedup` drops only the profiles that share a date
+and position (`key`) and copies of a record in one file (`copy`). Profiles
+it judges the same cast stored again (`record`) or under another platform
+code (`values`) are kept and linked: `is_dup` is true, `dup_group` names the
+group, `dup_reason` the reason (several joined by `+`) and `dup_keep` the
+profile that stands for the group. All of them reach nrtqclib.
+
+The build and the analyses compare each group once: a profile with `is_dup`
+true and `dup_keep` false is left out before anything is counted, published
+or analysed, so it is in neither `n_profiles` nor `n_profiles_total`. The
+catalog counts them per dataset (`links`), the profile standing for a group
+says how many were left out (`n_dup_left_out`), and the Data conversion page
+lists them by reason. An input from before ctddump 0.43 has no links and is
+read whole.
+
 ## The data mode groups
 
 The input carries a data mode per observation and parameter, as ctddump
@@ -245,6 +274,14 @@ not on its flags alone, and then filed under its group.
     "residual_min_levels": 20,
     "residual_min_share": 0.2
   },
+  "links": {
+    "reason_column": "dup_reason",
+    "left_out_column": "n_dup_left_out",
+    "reasons": { "key": "the same date and position, rounded", "...": "..." },
+    "obs_dup_columns": { "copy": "n_obs_dup_copy", "pres": "n_obs_dup_pres" },
+    "obs_dup": { "copy": "repeats the pressure, temperature and salinity of an earlier level", "...": "..." },
+    "bad_value_column": "n_bad_value"
+  },
   "data_modes": [
     { "key": "nrt", "label": "NRT only", "description": "..." },
     { "key": "estimated_delayed", "label": "Estimated delayed mode", "description": "..." },
@@ -281,7 +318,10 @@ not on its flags alone, and then filed under its group.
                              "n_observations": 0, "n_observations_total": 0 },
                 "land": { "n_profiles": 0, "n_profiles_total": 0,
                           "n_observations": 0, "n_observations_total": 0 }
-              }
+              },
+              "links": { "n_profiles_linked": 4, "n_profiles_left_out": 2,
+                         "n_observations_left_out": 80 },
+              "values_missing": { "temp": 12, "psal": 15, "bad_value": 3 }
             }
           ]
         }
@@ -312,6 +352,12 @@ filed it under whole, or `null` when its profiles were classified one by one. `d
 offers them, with the words it uses, read from `DATA_MODES` in
 `data_mode.py`, and `data_mode` records what decided them.
 
+`links` counts the linked profiles of the dataset before any is left out,
+and how many were left out with their observations (all zero before
+ctddump 0.43). `values_missing` counts, in the profiles compared, the levels
+without a value per variable, compared as `no_input_flag`, and the levels
+whose source held Sea-Bird's bad value (`bad_value`, ctddump 0.43.1 on).
+
 `flagged` on a status says whether at least one of the two sources flagged the
 observation, which is the rule the trimming applies. It is published so a page
 can select those categories without naming them, and `flags.py` builds
@@ -335,6 +381,11 @@ One row per published profile, across every dataset.
 | `pass_reason` | str | Its reasons, ctddump's codes `+` joined (`unknown+several_marks`); null with no severity |
 | `inversion_reason` | str | Why nrtqclib alone flags density inversions on the profile (see "Density inversion reasons"); null for a profile it flags none on, on land, `mixed` or `up`, and for an input without the density inversion flags |
 | `n_inversions` | i32 | Pairs of consecutive levels whose sigma-0 inverts by more than 0.03 kg/m³; null where `inversion_reason` is |
+| `dup_reason` | str | For a profile standing for a group of linked profiles, ctddump's reasons, `+` joined (`values`, `key+record`); null otherwise, and before ctddump 0.43 |
+| `n_dup_left_out` | i32 | For that profile, how many of its group were left out; null otherwise |
+| `n_obs_dup_copy` | i32 | Levels repeating the pressure, temperature and salinity of an earlier level (ctddump's `obs_dup`, 0.43.1 on) |
+| `n_obs_dup_pres` | i32 | Levels repeating only the pressure of an earlier level |
+| `n_bad_value` | i32 | Levels whose source held Sea-Bird's bad value, set missing by ctddump (0.43.1 on) |
 | `n_obs` | i64 | Observations in the profile |
 | `n_obs_delayed` | i32 | Observations delayed in at least one data mode column |
 | `n_obs_unknown` | i32 | Observations empty in at least one data mode column whose parameter has a value |

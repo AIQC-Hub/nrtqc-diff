@@ -947,6 +947,11 @@ def test_the_step_check_reports_a_difference():
     assert check_conversion_steps(steps, same) == []
     fewer = same.head(2)
     assert "holds 2" in check_conversion_steps(steps, fewer)[0]
+    # A linked profile left out of the comparison is still in the output.
+    linked = pl.DataFrame(
+        {"dataset_id": ["a"], "n_left_out": [1], "n_obs_left_out": [2]}
+    )
+    assert check_conversion_steps(steps, fewer, linked) == []
 
 
 def test_overlap_matches_with_and_without_the_platform(tmp_path):

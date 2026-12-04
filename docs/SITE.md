@@ -177,6 +177,16 @@ inversions on a downcast, with the number of inversions. A profile no rule
 explains is marked like a warning, since it may hold merged passes ctddump
 did not find.
 
+Three facts come from ctddump's marks (0.43.1 on), each shown only when it
+applies. **Linked** names why ctddump links the profile to others it judges
+the same cast (`links.reasons` in the catalog) and how many of the group
+were left out of the comparison; the profile shown is the one that stands
+for the group. **Repeated levels** counts the levels repeating an earlier
+level, all values or the pressure only. **Sea-Bird bad value** counts the
+levels whose source held -9.99e-29, which ctddump sets missing; it is
+marked like a warning, since those levels have no value to plot and count
+as no input flag.
+
 The **colour key** (`statusLegend`) heads that same panel, above the markers
 it explains, so no card is spent on it and nothing pushes it off the screen.
 Five categories take one row on any usual window and fall into two on a narrow
