@@ -82,6 +82,17 @@ from nrtqc_diff.flags import (
     status_predicates,
     usable_flag,
 )
+from nrtqc_diff.inversions import inversion_reasons, inversion_rules, inversion_tables
+from nrtqc_diff.linked import (
+    bad_value_table,
+    link_profiles,
+    linked_rules,
+    linked_table,
+    no_value,
+    pair_table,
+    prepare,
+    repeated_tables,
+)
 from nrtqc_diff.passes import (
     dive_climb_pairs,
     markpass_measures,
@@ -109,11 +120,12 @@ from nrtqc_diff.reports import (
     value_columns,
     value_floats,
 )
+from nrtqc_diff.reports import _label_columns as label_columns
 
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 18
+ANALYSES_FORMAT: int = 20
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -381,7 +393,7 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     for dataset in config.datasets:
         if verbose:
             print(f"[nrtqc-diff] {dataset.id}: summarising profiles")
-        scan = _scan(dataset, spec)
+        scan = _scan(dataset, spec, config.variables)
         summaries.append(profile_summary(scan, dataset, config, spec))
     profiles = classify(pl.concat(summaries, how="diagonal_relaxed"), config, spec)
     profiles, pres_matched = with_pressure_orders(profiles, config, spec)
@@ -402,19 +414,30 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     pass_flags: Dict[str, List[pl.DataFrame]] = {}
 
     land_flags: List[pl.DataFrame] = []
+    reasons: List[pl.DataFrame] = []
     input_flags: List[pl.DataFrame] = []
     probable_obs: List[pl.DataFrame] = []
     item_tables: Dict[str, List[pl.DataFrame]] = {}
+    linked: Dict[str, List[pl.DataFrame]] = {}
     for dataset in config.datasets:
-        scan = _scan(dataset, spec)
+        scan = _scan(dataset, spec, config.variables)
+        # The output as written, for the passes that must not read
+        # _scan's computed flags (see each): they keep the profiles compared
+        # and set aside the flags of a missing value themselves.
+        raw = _scan(dataset, spec, raw=True)
         mine = profiles.filter(pl.col("dataset_id") == dataset.id)
         input_flags.append(input_flag_table(scan, dataset, config))
+        for name, table in _linked_tables(scan, dataset, config, spec).items():
+            linked.setdefault(name, []).append(table)
         if dataset.data_mode is None:
-            probable_obs.append(probable_flag_table(scan, mine, dataset, config))
+            probable_obs.append(probable_flag_table(raw, mine, dataset, config))
 
         land = mine.filter(pl.col("land")).select(PROFILE_KEYS)
         if land.height:
             land_flags.append(land_flag_table(scan, land, dataset, config))
+        # Read in row slices: a filter ahead of a slice stops polars slicing
+        # at the file.
+        reasons.append(_inversion_reasons(raw, mine, dataset, config, verbose))
         if passes.height:
             if verbose:
                 print(f"[nrtqc-diff] {dataset.id}: counting flags by pass mark")
@@ -446,10 +469,23 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
             shapes = shape_table(scan, nrt, dataset, config)
             if shapes.height:
                 item_tables.setdefault("items_shape", []).append(shapes)
-            for name, table in response_tables(scan, nrt, dataset, config).items():
+            for name, table in response_tables(raw, nrt, dataset, config).items():
                 if table.height:
                     item_tables.setdefault(name, []).append(table)
 
+    tables.update(
+        inversion_tables(pl.concat(reasons, how="diagonal_relaxed"), _dataset_columns())
+    )
+    if "inversions_reasons" in tables:
+        # The standing check before a release (docs/RELEASING.md): the
+        # residual no rule explains, which is where missed merges would be.
+        residual = tables["inversions_reasons"]
+        review = residual.filter(pl.col("inversion_reason") == "review")
+        print(
+            "[nrtqc-diff] density inversion residual: "
+            f"{residual['n_residual_profiles'].sum()} profiles, "
+            f"{review['n_residual_profiles'].sum()} to review"
+        )
     if land_flags:
         tables["depth_land_flags"] = pl.concat(land_flags, how="diagonal_relaxed")
     for name, frames in pass_flags.items():
@@ -459,9 +495,15 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
         tables["dm_probable_obs"] = pl.concat(probable_obs, how="diagonal_relaxed")
     for name, frames in item_tables.items():
         tables[name] = pl.concat(frames, how="diagonal_relaxed")
+    for name, frames in linked.items():
+        frames = [f for f in frames if f.height]
+        if frames:
+            tables[name] = pl.concat(frames, how="diagonal_relaxed")
 
     if "conversion_steps" in reports:
-        for message in check_conversion_steps(reports["conversion_steps"], profiles):
+        for message in check_conversion_steps(
+            reports["conversion_steps"], profiles, tables.get("linked_profiles")
+        ):
             print(f"[nrtqc-diff] warning: {message}", file=sys.stderr)
     if "conversion_pressure_order" in reports and pres_matched.height:
         reports["conversion_pressure_order"] = reports[
@@ -510,9 +552,99 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     return meta
 
 
-def _scan(dataset: DatasetSpec, spec: AnalysesSpec) -> pl.LazyFrame:
+def _inversion_reasons(
+    scan: pl.LazyFrame,
+    mine: pl.DataFrame,
+    dataset: DatasetSpec,
+    config: BuildConfig,
+    verbose: bool,
+) -> pl.DataFrame:
+    """
+    The density inversion reasons of one dataset's profiles at sea that
+    ctddump does not mark as merged passes or an upcast
+    (:func:`~nrtqc_diff.inversions.inversion_reasons`), with the dataset
+    columns; empty without temperature and salinity.
+    """
+    names = [v.name for v in config.variables]
+    if "temp" not in names or "psal" not in names:
+        return pl.DataFrame()
+    if verbose:
+        print(f"[nrtqc-diff] {dataset.id}: naming density inversion reasons")
+    candidates = mine.filter(
+        ~pl.col("land") & pass_group(pl.col(CAST_PASS_COLUMN)).is_null()
+    ).select(PROFILE_KEYS)
+    reasons = inversion_reasons(
+        scan,
+        candidates,
+        config.variable("temp"),
+        config.inversion_platforms,
+        config.inversion_profiles.get(dataset.id),
+    )
+    return reasons.with_columns(
+        pl.lit(dataset.id).alias("dataset_id"),
+        pl.lit(dataset.region).alias("region"),
+        pl.lit(dataset.product).alias("product"),
+        pl.lit(dataset.label).alias("label"),
+    )
+
+
+def _linked_tables(
+    scan: pl.LazyFrame,
+    dataset: DatasetSpec,
+    config: BuildConfig,
+    spec: AnalysesSpec,
+) -> Dict[str, pl.DataFrame]:
+    """
+    The tables of ctddump's links and level marks for one dataset
+    (:mod:`nrtqc_diff.linked`), each empty for an input without them:
+
+    - ``linked_profiles``: the linked profiles by ``dup_reason``, from the
+      output as nrtqclib wrote it;
+    - ``linked_pairs``: ctddump's ``<stem>.pairs.tsv`` by reason, when
+      ``ctddump_dups`` holds it;
+    - ``levels_repeated`` and ``levels_repeated_platforms``: the repeated
+      levels of the profiles compared;
+    - ``levels_bad_value``: the levels that held Sea-Bird's bad value in the
+      profiles compared, by platform, variable and input flag.
+
+    :param scan: The dataset as compared (:func:`_scan`).
+    """
+    labels = label_columns(dataset)
+    tables: Dict[str, pl.DataFrame] = {
+        "linked_profiles": linked_table(
+            link_profiles(_scan(dataset, spec, raw=True)), labels
+        )
+    }
+    if spec.ctddump_dups and dataset.source:
+        pairs = pair_table(
+            os.path.join(spec.ctddump_dups, f"{dataset.source}.pairs.tsv"), labels
+        )
+        if pairs is not None:
+            tables["linked_pairs"] = pairs
+    tables.update(repeated_tables(scan, labels))
+    tables["levels_bad_value"] = bad_value_table(
+        _scan(dataset, spec, config.variables, missing=False),
+        config.variables,
+        labels,
+    )
+    return tables
+
+
+def _scan(
+    dataset: DatasetSpec,
+    spec: AnalysesSpec,
+    variables: Optional[List[VariableSpec]] = None,
+    raw: bool = False,
+    missing: bool = True,
+) -> pl.LazyFrame:
     """
     Open one NRT QC output, checking it carries the sea floor depth.
+
+    Every analysis reads what the build compares
+    (:func:`~nrtqc_diff.linked.prepare`): each group of linked profiles
+    once, and with ``missing`` no flags on a level without a value. ``raw``
+    opens the output as nrtqclib wrote it, for the tables of the linked
+    profiles themselves.
 
     :raises FileNotFoundError: If the parquet is missing.
     :raises ValueError: If the bathymetry column is absent.
@@ -528,7 +660,7 @@ def _scan(dataset: DatasetSpec, spec: AnalysesSpec) -> pl.LazyFrame:
             "which the depth analysis reads. Name the sea floor depth column "
             "as analyses.land.column."
         )
-    return scan
+    return scan if raw else prepare(scan, variables or [], missing=missing)
 
 
 def elevation(spec: AnalysesSpec) -> pl.Expr:
@@ -1028,7 +1160,7 @@ def with_pressure_orders(
                 | set(casts["platform_code"].to_list() if casts is not None else [])
             )
             mine = mine.join(
-                _match_columns(_scan(dataset, spec), platforms),
+                _match_columns(_scan(dataset, spec, config.variables), platforms),
                 on=PROFILE_KEYS,
                 how="left",
             )
@@ -1393,7 +1525,7 @@ def dropped_tables(
         if not fixed.height or not os.path.exists(dataset.path):
             continue
         stamps.append(
-            _scan(dataset, spec)
+            _scan(dataset, spec, config.variables)
             .filter(
                 pl.col("platform_code")
                 .cast(pl.Utf8)
@@ -1749,7 +1881,11 @@ def probable_flag_table(
     failed (``fail_{item}``). The data cannot say who set a flag; these are
     the signs the page reads it by.
 
-    :param scan: The dataset.
+    :param scan: The dataset as nrtqclib wrote it: the join on ``profiles``
+                 keeps the profiles compared, and a level without a value is
+                 left out in the filter, which polars then pushes into the
+                 file reader (on :func:`_scan`'s computed flags it cannot,
+                 and the pass held several GB).
     :param profiles: The dataset's classified profiles.
     :param dataset: The dataset's configuration.
     :param config: The build configuration.
@@ -1782,8 +1918,9 @@ def probable_flag_table(
             PROFILE_KEYS + [pl.col(f"{variable.name}_group").alias("group")]
         )
         flag = original_flag(variable)
+        has_value = ~no_value(variable) if variable.name in names else pl.lit(True)
         counted = (
-            scan.filter(flag.is_in(PROBABLE_FLAGS))
+            scan.filter(is_one_of(flag, PROBABLE_FLAGS) & has_value)
             .with_columns(pl.col("platform_code").cast(pl.Utf8))
             .join(groups.lazy(), on=PROFILE_KEYS, how="inner")
             .group_by(
@@ -3292,7 +3429,9 @@ def response_tables(
             for v in variables
         ],
         *[
-            is_one_of(original_flag(v), v.bad_flag_values).alias(f"bad_{v.name}")
+            (is_one_of(original_flag(v), v.bad_flag_values) & ~no_value(v)).alias(
+                f"bad_{v.name}"
+            )
             for v in variables
         ],
     ]
@@ -3723,7 +3862,10 @@ def overlap_checks(
             (pl.col("n_obs") == pl.col("n_obs_c")).alias("_same_levels"),
             pl.lit(2, pl.UInt32).alias("_size"),
         )
-        mine, theirs = _scan(reference, spec), _scan(other, spec)
+        mine, theirs = (
+            _scan(reference, spec, config.variables),
+            _scan(other, spec, config.variables),
+        )
         variables = [
             v for v in value_columns(mine) if v in theirs.collect_schema().names()
         ]
@@ -4160,7 +4302,10 @@ def cora_tables(
             pl.col("_same_obs")
             & pl.any_horizontal([pl.col(f"_nrt_{v.name}") for v in variables])
         )
-        nrt_scan, cora_scan = _scan(reference, spec), _scan(other, spec)
+        nrt_scan, cora_scan = (
+            _scan(reference, spec, config.variables),
+            _scan(other, spec, config.variables),
+        )
         aligned, counts = [], []
         # In platform order, each coverage class apart, so that a chunk spans
         # few platforms on either side: the pairs under another code would
@@ -4380,7 +4525,11 @@ def cora_tables(
     return {name: table for name, table in tables.items() if table.height}
 
 
-def check_conversion_steps(steps: pl.DataFrame, profiles: pl.DataFrame) -> List[str]:
+def check_conversion_steps(
+    steps: pl.DataFrame,
+    profiles: pl.DataFrame,
+    linked: Optional[pl.DataFrame] = None,
+) -> List[str]:
     """
     Whether each nrtqclib output holds what ctddump kept, profile for profile.
 
@@ -4388,6 +4537,11 @@ def check_conversion_steps(steps: pl.DataFrame, profiles: pl.DataFrame) -> List[
     the counts should be equal. They are not drawn as a step of their own;
     a difference is reported instead.
 
+    :param steps: ``conversion_steps``.
+    :param profiles: The profiles analysed, which leave out the linked
+                     profiles not standing for their group.
+    :param linked: ``linked_profiles``, whose ``n_left_out`` and
+                   ``n_obs_left_out`` are added back, when there are links.
     :return: One message per dataset whose counts differ, empty when none do.
     """
     kept = steps.filter(
@@ -4397,6 +4551,19 @@ def check_conversion_steps(steps: pl.DataFrame, profiles: pl.DataFrame) -> List[
         pl.len().cast(pl.Int64).alias("reached"),
         pl.col("n_obs").sum().cast(pl.Int64).alias("reached_obs"),
     )
+    if linked is not None and linked.height:
+        out = linked.group_by("dataset_id").agg(
+            pl.col("n_left_out").sum().cast(pl.Int64).alias("_out"),
+            pl.col("n_obs_left_out").sum().cast(pl.Int64).alias("_out_obs"),
+        )
+        reached = (
+            reached.join(out, on="dataset_id", how="left")
+            .with_columns(
+                pl.col("reached") + pl.col("_out").fill_null(0),
+                pl.col("reached_obs") + pl.col("_out_obs").fill_null(0),
+            )
+            .drop("_out", "_out_obs")
+        )
     messages = []
     for row in kept.join(reached, on="dataset_id", how="inner").iter_rows(named=True):
         if row["n_profiles"] != row["reached"] or row["n_obs"] != row["reached_obs"]:
@@ -4696,7 +4863,11 @@ def _write(
                 ),
             },
             "passes": pass_rules(),
+            "inversions": inversion_rules(
+                config.inversion_platforms, config.inversion_profiles
+            ),
             "duplicates": duplicate_rules(),
+            "linked": linked_rules(),
             "set_aside": SET_ASIDE_ITEMS,
             "density": {
                 "edges": DENSITY_EDGES,

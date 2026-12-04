@@ -27,12 +27,14 @@ from nrtqc_diff.data_mode import (
     DELAYED_COLUMN,
     ESTIMATED_DELAYED,
     LAND,
+    MIXED,
     MIXED_BY_COLUMN,
     MIXED_TESTS,
     PASS_REASON_COLUMN,
     PASS_REASONS,
     PASS_SEVERITY_COLUMN,
     PUBLISHED_GROUPS,
+    UP,
     input_only_share,
     is_delayed,
     is_estimated,
@@ -52,6 +54,31 @@ from nrtqc_diff.flags import (
     status_predicates,
     usable_flag,
 )
+from nrtqc_diff.inversions import (
+    COUNT_COLUMN,
+    INVERSION_REASONS,
+    REASON_COLUMN,
+    RESIDUAL_MIN_LEVELS,
+    RESIDUAL_MIN_SHARE,
+    inversion_reasons,
+)
+from nrtqc_diff.linked import (
+    BAD_VALUE_COLUMN,
+    DUP_GROUP_COLUMN,
+    DUP_REASON_COLUMN,
+    DUP_REASONS,
+    IS_DUP_COLUMN,
+    N_BAD_VALUE_COLUMN,
+    N_LEFT_OUT_COLUMN,
+    N_OBS_DUP_COPY_COLUMN,
+    N_OBS_DUP_PRES_COLUMN,
+    OBS_DUP_KINDS,
+    left_out_per_group,
+    link_counts,
+    link_profiles,
+    prepare,
+    profile_marks,
+)
 
 #: The shape of what a build writes, recorded in the catalog.
 #:
@@ -61,7 +88,7 @@ from nrtqc_diff.flags import (
 #: columns, file names or catalog fields, and a deploy carrying data from
 #: before that change stops instead of rendering a site against files that no
 #: longer match. `scripts/data_release.py` is what compares the two.
-DATA_FORMAT: int = 7
+DATA_FORMAT: int = 9
 
 #: The published profile column naming the variables whose flags put the
 #: profile in estimated delayed mode, comma separated, or null.
@@ -85,6 +112,16 @@ PASS_COLUMNS: Tuple[str, ...] = (
     MIXED_BY_COLUMN,
     PASS_SEVERITY_COLUMN,
     PASS_REASON_COLUMN,
+)
+
+#: ctddump's links and level marks (0.43 on), counted per profile and
+#: published when the input has them (:mod:`nrtqc_diff.linked`).
+MARK_COLUMNS: Tuple[str, ...] = (
+    DUP_REASON_COLUMN,
+    N_LEFT_OUT_COLUMN,
+    N_OBS_DUP_COPY_COLUMN,
+    N_OBS_DUP_PRES_COLUMN,
+    N_BAD_VALUE_COLUMN,
 )
 
 #: ctddump's source order columns (0.42 on), copied to the observation files.
@@ -115,11 +152,18 @@ def build_site_data(config: BuildConfig, verbose: bool = False) -> Dict[str, Any
         if verbose:
             print(f"[nrtqc-diff] {spec.id}: reading {spec.path}")
 
-        scan = _scan_dataset(spec, config)
-        _check_input_order(spec, scan)
+        raw = _scan_dataset(spec, config)
+        _check_input_order(spec, raw)
+        links = link_profiles(raw)
+        scan = prepare(raw, config.variables)
 
-        summary = _profile_summary(scan, spec, config)
+        summary = _with_left_out(_profile_summary(scan, spec, config), links)
         kept = summary.filter(pl.col(KEEP_COLUMN))
+        if verbose:
+            print(f"[nrtqc-diff] {spec.id}: naming density inversion reasons")
+        # The raw scan: the pass reads it in slices and applies the
+        # missing-value rule to each; its candidates are compared profiles.
+        kept = _with_inversion_reasons(raw, kept, spec, config)
 
         profiles = _profile_frame(kept, spec, config)
         profile_frames.append(profiles)
@@ -140,6 +184,8 @@ def build_site_data(config: BuildConfig, verbose: bool = False) -> Dict[str, Any
                 "n_observations_total": int(summary["n_obs"].sum()),
                 "data_mode": spec.data_mode,
                 "modes": _mode_counts(summary, kept),
+                "links": link_counts(links),
+                "values_missing": _missing_counts(summary, config),
             }
         )
         if verbose:
@@ -325,6 +371,7 @@ def _profile_summary(
     # Taken as stored and cast after collecting: a cast ahead of first()
     # inside the aggregation makes polars materialise every group.
     aggregations += [pl.col(name).first() for name in PASS_COLUMNS if name in names]
+    aggregations += profile_marks(names, config.variables)
     passes = pass_group(pl.col(CAST_PASS_COLUMN))
     apart = on_land | passes.is_not_null()
 
@@ -398,6 +445,101 @@ def _with_pass_columns(profiles: pl.DataFrame) -> pl.DataFrame:
             ).alias(name)
             for name in (PASS_SEVERITY_COLUMN, PASS_REASON_COLUMN)
         ]
+    )
+
+
+def _with_left_out(summary: pl.DataFrame, links: pl.DataFrame) -> pl.DataFrame:
+    """
+    ``summary`` with :data:`~nrtqc_diff.linked.N_LEFT_OUT_COLUMN`: for a
+    profile that stands for a group of linked profiles, how many of the
+    group were left out of the comparison (null for any other profile).
+    ``dup_reason`` is kept for linked profiles only: a profile ``dedup``
+    kept out of a group of ``key`` duplicates is not linked to anything
+    that reached nrtqclib.
+
+    :param summary: :func:`_profile_summary`'s rows.
+    :param links: :func:`~nrtqc_diff.linked.link_profiles`.
+    """
+    if IS_DUP_COLUMN not in summary.columns:
+        return summary
+    linked = pl.col(IS_DUP_COLUMN).fill_null(False)
+    out = summary.with_columns(
+        pl.when(linked).then(pl.col(DUP_REASON_COLUMN)).alias(DUP_REASON_COLUMN)
+    )
+    counts = left_out_per_group(links)
+    if not counts.height:
+        return out.with_columns(pl.lit(None, dtype=pl.Int32).alias(N_LEFT_OUT_COLUMN))
+    return out.join(
+        counts.with_columns(
+            pl.col(DUP_GROUP_COLUMN).cast(out.schema[DUP_GROUP_COLUMN])
+        ),
+        on=DUP_GROUP_COLUMN,
+        how="left",
+    ).with_columns(
+        pl.when(linked).then(pl.col(N_LEFT_OUT_COLUMN)).alias(N_LEFT_OUT_COLUMN)
+    )
+
+
+def _missing_counts(summary: pl.DataFrame, config: BuildConfig) -> Dict[str, int]:
+    """
+    The catalog's counts of levels without a value, compared as "no input
+    flag" whatever their flags (:func:`~nrtqc_diff.linked.prepare`): per
+    variable, and the levels that held Sea-Bird's bad value.
+    """
+    counts = {
+        v.name: int(summary[f"{v.name}_n_no_value"].sum())
+        for v in config.variables
+        if f"{v.name}_n_no_value" in summary.columns
+    }
+    if N_BAD_VALUE_COLUMN in summary.columns:
+        counts[BAD_VALUE_COLUMN] = int(summary[N_BAD_VALUE_COLUMN].sum())
+    return counts
+
+
+def _with_inversion_reasons(
+    scan: pl.LazyFrame, kept: pl.DataFrame, spec: DatasetSpec, config: BuildConfig
+) -> pl.DataFrame:
+    """
+    ``kept`` with :data:`~nrtqc_diff.inversions.REASON_COLUMN` and
+    :data:`~nrtqc_diff.inversions.COUNT_COLUMN`: why nrtqclib alone flags
+    density inversions on the profile (:mod:`nrtqc_diff.inversions`), and
+    how many it finds, for a profile at sea that ctddump does not mark as
+    merged passes or an upcast; null otherwise, and for an input without
+    the density inversion flags or without temperature and salinity.
+
+    :param scan: The dataset's scan.
+    :param kept: The profiles the trimming rule keeps.
+    :param spec: The dataset being built.
+    :param config: The build configuration.
+    """
+    names = [v.name for v in config.variables]
+    reasons = None
+    if "temp" in names and "psal" in names:
+        candidates = kept.filter(~pl.col("data_mode").is_in([LAND, MIXED, UP])).select(
+            PROFILE_KEYS
+        )
+        reasons = inversion_reasons(
+            scan,
+            candidates,
+            config.variable("temp"),
+            config.inversion_platforms,
+            config.inversion_profiles.get(spec.id),
+        )
+    if reasons is None or not reasons.height:
+        return kept.with_columns(
+            pl.lit(None, dtype=pl.Utf8).alias(REASON_COLUMN),
+            pl.lit(None, dtype=pl.Int32).alias(COUNT_COLUMN),
+        )
+    dtype = kept.schema["profile_no"]
+    return kept.join(
+        reasons.select(
+            pl.col("platform_code").cast(kept.schema["platform_code"]),
+            pl.col("profile_no").cast(dtype),
+            REASON_COLUMN,
+            COUNT_COLUMN,
+        ),
+        on=PROFILE_KEYS,
+        how="left",
     )
 
 
@@ -547,7 +689,12 @@ def _profile_frame(
     profile with several passes, the tests that found them (null before
     ctddump 0.41); ``pass_severity`` and ``pass_reason`` whether the file's
     direction marks describe those passes (null before 0.42, and for a
-    profile ctddump finds nothing to say about).
+    profile ctddump finds nothing to say about). ``inversion_reason`` and
+    ``n_inversions`` say why nrtqclib alone flags density inversions on it
+    (:func:`_with_inversion_reasons`). From ctddump 0.43 on,
+    :data:`MARK_COLUMNS` say how the profile is linked to others and how
+    many of its group were left out, and count its repeated levels and the
+    levels that held Sea-Bird's bad value (:mod:`nrtqc_diff.linked`).
 
     :param kept: The rows of :func:`_profile_summary` the trimming rule keeps.
     :param spec: The dataset being built.
@@ -584,6 +731,8 @@ def _profile_frame(
             + present
             + ["data_mode", ESTIMATED_COLUMN]
             + list(PASS_COLUMNS)
+            + [REASON_COLUMN, COUNT_COLUMN]
+            + [column for column in MARK_COLUMNS if column in kept.columns]
             + ["n_obs", "n_obs_delayed", "n_obs_unknown", "n_disagree"]
             + [
                 column
@@ -673,6 +822,24 @@ def _catalog(config: BuildConfig, entries: List[Dict[str, Any]]) -> Dict[str, An
             "pass_severity_column": PASS_SEVERITY_COLUMN,
             "pass_reason_column": PASS_REASON_COLUMN,
             "pass_reasons": PASS_REASONS,
+        },
+        "inversions": {
+            "reason_column": REASON_COLUMN,
+            "count_column": COUNT_COLUMN,
+            "reasons": INVERSION_REASONS,
+            "residual_min_levels": RESIDUAL_MIN_LEVELS,
+            "residual_min_share": RESIDUAL_MIN_SHARE,
+        },
+        "links": {
+            "reason_column": DUP_REASON_COLUMN,
+            "left_out_column": N_LEFT_OUT_COLUMN,
+            "reasons": DUP_REASONS,
+            "obs_dup_columns": {
+                "copy": N_OBS_DUP_COPY_COLUMN,
+                "pres": N_OBS_DUP_PRES_COLUMN,
+            },
+            "obs_dup": OBS_DUP_KINDS,
+            "bad_value_column": N_BAD_VALUE_COLUMN,
         },
         "data_modes": PUBLISHED_GROUPS,
         "regions": regions,

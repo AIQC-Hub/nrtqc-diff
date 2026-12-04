@@ -1,0 +1,32 @@
+example_id	topic	case	dataset_id	ctddump_stem	platform_code	profile_no	profile_timestamp	filename	src_profile_nos	status	note
+E01	pressure_order	stored_two_passes	bo_bo	nrt_bo_bo	DMU905	154	2006-10-18 15:47:59	BO_PR_CT_DMU905	154	candidate	One record goes down, back to the surface and down again
+E02	pressure_order	stored_two_passes	cora_bo	cora_bo	58GD	5029	2020-09-18 14:24:02	CO_DMQCGL01_20200918_PR_CT	2	candidate	One record holding two passes in stored order
+E03	pressure_order	merged_sorted	ar_ar	nrt_ar_ar	LCLJ	318	2001-02-21 09:58:59	AR_PR_CT_LCLJ	318	candidate	Passes the producer merged and sorted by pressure; salinity zigzags; no DIRECTION variable
+E04	pressure_order	merged_sorted	ar_ar	nrt_ar_ar	58C7	617	2007-05-03 15:58:00	AR_PR_CT_58C7	617	candidate	Passes merged and sorted by pressure, found by two branches
+E05	pressure_order	close_merge	ar_ar	nrt_ar_ar	3YAR	493	2003-04-27 08:12:00	AR_PR_CT_3YAR	493	candidate	Dense profile stepping between two branches a few hundredths apart; no ctddump test finds it
+E06	pressure_order	close_merge	ar_ar	nrt_ar_ar	58C7	362	2006-07-10 20:36:59	AR_PR_CT_58C7	362	candidate	Close uneven merge no ctddump test finds
+E07	pressure_order	full_cast_split	mo_gl	nrt_mo_gl	DBBH	11428	1995-02-02 04:51:59	GL_PR_CT_DBBH	11588	candidate	Climb of a full cast stored in one record, kept apart by ctddump
+E08	pressure_order	full_cast_split	mo_gl	nrt_mo_gl	DBBH	11427	1995-02-02 04:51:59	GL_PR_CT_DBBH	11588	candidate	The dive of DBBH:11428, from the same record
+E09	pressure_order	climb_record	mo_gl	nrt_mo_gl	FGTO	5823	2016-04-06 07:54:28	GL_PR_CT_FGTO	5919	candidate	Climb stored as a record of its own
+E10	pressure_order	climb_record	mo_gl	nrt_mo_gl	FGTO	5822	2016-04-06 07:54:28	GL_PR_CT_FGTO	5918	candidate	The dive of FGTO:5823
+E11	pressure_order	upside_down	ar_ar	nrt_ar_ar	58S2	3632	2017-10-12 06:36:00	AR_PR_CT_58S2	3632	candidate	Density falls with depth throughout; reversed pressure would make it an ordinary fjord profile
+E12	direction_marks	against_order	mo_gl	nrt_mo_gl	FNCM	3753	2008-05-06 02:31:54	GL_PR_CT_FNCM	3945	candidate	Marked A but stored going down: an upcast stored sorted; 2008, a year FNCM stores depth only
+E13	duplicates	copy_same_values	ar_gl	nrt_ar_gl	DESI	2744	1993-06-05 21:45:00	GL_PR_CT_DESI	3189,3190	candidate	The same cast stored twice in one file, joined into one profile; copies within 0.01 degC
+E14	duplicates	copy_conflicting_qc	mo_gl	nrt_mo_gl	DBBH	10592	1993-07-05 16:03:00	GL_PR_CT_DBBH	10721,10722	candidate	Two identical copies; one flags all salinity 4, the other 1
+E15	duplicates	copy_other_binning	cora_bo	cora_bo	SHIP	383	1995-07-11 08:04:00	CO_DMQCGL01_19950711_PR_CT	61,62	candidate	A 0.5 dbar record and a 1 dbar record of averages of it
+E16	duplicates	copy_shifted	mo_gl	nrt_mo_gl	FNCM	2210	1998-03-14 01:45:00	GL_PR_CT_FNCM	2225,2226	candidate	A copy with pressures shifted by a few hundredths of a dbar
+E17	duplicates	copy_stretched	ar_gl	nrt_ar_gl	VRBI2	959	1993-07-05 01:23:59	GL_PR_CT_VRBI2	1011,1012	candidate	A copy stretched about 1%, depth stored as pressure
+E18	duplicates	top_bottom_records	cora_mo	cora_mo	FKJB	3206	2018-10-26 06:41:04	CO_DMQCGL01_20181026_PR_CT	2,3	candidate	A top and a bottom record of one cast, correctly joined
+E19	duplicates	two_codes	cora_bo	cora_bo	ARH170117	166	2011-12-21 09:21:00	CO_DMQCGL01_20111221_PR_CT	9	candidate	The same data as EXEC004A:3765 under another platform code
+E20	duplicates	two_codes	cora_bo	cora_bo	EXEC004A	3765	2011-12-21 09:21:00	CO_DMQCGL01_20111221_PR_CT	17	candidate	The same data as ARH170117:166
+E21	duplicates	repeated_levels	mo_gl	nrt_mo_gl	FZVN	624	1986-06-07 16:10:00	GL_PR_CT_FZVN	673	to_look	101 of 1,682 levels repeat the level above exactly, in one record
+E22	duplicates	repeated_levels	cora_bo	cora_bo	YLNU	8	2006-05-22 12:20:00	CO_DMQCGL01_20060522_PR_CT	52	to_look	110 of 464 levels repeat the level above exactly, in one record
+E23	duplicates	time_series	mo_gl	nrt_mo_gl	DYFAMED	34	2003-08-01 21:36:35	GL_PR_CT_DYFAMED	34	to_look	17,737 of 17,744 levels repeat the level above in one record: a time series at one depth?
+E24	flagged_good	broken_values	ar_gl	nrt_ar_gl	OCL0077	101	2000-10-24 09:40:31	GL_PR_CT_OCL0077	101	candidate	Salinity falls from 35 to 29 or 30 over the deepest levels, flagged good
+E25	flagged_good	broken_values	ar_ar	nrt_ar_ar	TOP-1	3	2019-09-20 12:00:25	AR_PR_CT_TOP-1	3	candidate	Temperatures near 500 degC and salinity of 1 to 5, flagged good
+E26	flagged_good	broken_values	cora_ar	cora_ar	ITP-6	558	2007-06-10 06:00:00	CO_DMQCGL01_20070610_PR_CT	41	candidate	Salinity 25 at 200 dbar, flagged good
+E27	threshold	coarse_resolution	bo_bo	nrt_bo_bo	FRB75	196	1998-10-19 09:28:00	BO_PR_CT_FRB75	196	candidate	Values stored to 0.1: one step reads as a density inversion
+E28	threshold	sparse_levels	cora_ar	cora_ar	4901376	301	2014-10-07 00:00:00	CO_DMQCGL01_20141007_PR_CT	3	candidate	Float levels about 20 dbar apart
+E29	threshold	fine_structure	ar_ar	nrt_ar_ar	ITP-133	358	2024-10-21 18:30:03	AR_PR_CT_ITP-133	358	candidate	Single cast; small inversions in fine structure above nrtqclib's 0.03 kg/m3, under the centres' 0.05
+E30	threshold	noise	cora_ar	cora_ar	EXIC0509	74	2017-08-22 19:27:59	CO_DMQCGL01_20170822_PR_CT	6	candidate	Single cast with noisy salinity
+E31	platform_codes	catch_all_code	ar_gl	nrt_ar_gl	SHIP	53565	1993-07-16 03:00:00	GL_PR_CT_SHIP	53719	candidate	SHIP is a catch-all code: 6,760 profiles of many ships in one file

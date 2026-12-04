@@ -872,6 +872,11 @@ export function formatPosition(latitude, longitude) {
  * @param {object} [options.passReasons] `data_mode.pass_reasons` of
  *                 catalog.json, ctddump's reason codes in words, to say why
  *                 it calls the profile's passes an error or a warning.
+ * @param {object} [options.inversionReasons] `inversions.reasons` of
+ *                 catalog.json, nrtqc-diff's reasons for the density
+ *                 inversions nrtqclib alone flags, in words.
+ * @param {object} [options.dupReasons] `links.reasons` of catalog.json,
+ *                 ctddump's reasons for linking profiles, in words.
  * @returns {HTMLElement}
  */
 export function profileFacts(profile, options = {}) {
@@ -884,6 +889,8 @@ export function profileFacts(profile, options = {}) {
     variables = [],
     mixedTests = {},
     passReasons = {},
+    inversionReasons = {},
+    dupReasons = {},
   } = options;
   const root = el("dl", "nq-facts");
 
@@ -992,6 +999,65 @@ export function profileFacts(profile, options = {}) {
       "ctddump's judgement of whether the file's direction marks describe the profile's passes"
     );
     root.lastChild?.classList.add(`is-${profile.pass_severity}`);
+  }
+  // Why nrtqclib alone flags density inversions here, by nrtqc-diff's rules
+  // from the values. A profile no rule explains is marked, since it may
+  // hold merged passes ctddump did not find.
+  if (profile.inversion_reason) {
+    const count = Number(profile.n_inversions);
+    fact(
+      "Density inversions",
+      inversionReasons?.[profile.inversion_reason] ?? profile.inversion_reason,
+      Number.isFinite(count)
+        ? `(${formatCount(count)} beyond 0.03 kg/m³)`
+        : "",
+      "Why nrtqclib alone flags density inversions on this profile, by nrtqc-diff's rules from the values"
+    );
+    if (profile.inversion_reason === "review") root.lastChild?.classList.add("is-warning");
+  }
+  // ctddump's links (0.43 on): a profile standing for a group of the same
+  // cast stored again or under another code. The others of its group are
+  // left out of the comparison, so each cast counts once.
+  if (profile.dup_reason) {
+    const reasons = String(profile.dup_reason)
+      .split("+")
+      .filter(Boolean)
+      .map((code) => dupReasons?.[code] ?? code);
+    const listed =
+      reasons.length > 1 ? `${reasons.slice(0, -1).join(", ")} and ${reasons.at(-1)}` : reasons[0];
+    const out = Number(profile.n_dup_left_out ?? 0);
+    fact(
+      "Linked",
+      listed,
+      out > 0 ? `(${formatCount(out)} more of its group left out)` : "",
+      "ctddump links this profile to others it judges the same cast; this one stands for the group"
+    );
+  }
+  // ctddump's level marks: levels repeating an earlier level of the
+  // profile, and levels whose source held Sea-Bird's bad value, which
+  // ctddump sets missing and the comparison does not count.
+  const copies = Number(profile.n_obs_dup_copy ?? 0);
+  const repeats = Number(profile.n_obs_dup_pres ?? 0);
+  if (copies + repeats > 0) {
+    const parts = [];
+    if (copies > 0) parts.push(`${formatCount(copies)} repeating every value`);
+    if (repeats > 0) parts.push(`${formatCount(repeats)} the pressure only`);
+    fact(
+      "Repeated levels",
+      formatCount(copies + repeats),
+      `(${parts.join(", ")})`,
+      "Levels repeating the pressure (and the values) of an earlier level, as ctddump marks them"
+    );
+  }
+  const marker = Number(profile.n_bad_value ?? 0);
+  if (marker > 0) {
+    fact(
+      "Sea-Bird bad value",
+      `${formatCount(marker)} ${marker === 1 ? "level" : "levels"} set missing`,
+      "",
+      "The source held -9.99e-29, Sea-Bird's marker for a bad value, as data; ctddump sets it missing and the comparison counts those levels as no input flag"
+    );
+    root.lastChild?.classList.add("is-warning");
   }
   fact("File", profile.filename, "", "The input file the profile was read from");
   return root;

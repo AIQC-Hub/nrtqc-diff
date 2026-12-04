@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-04
+
+### Added
+
+- **Density inversion reasons** (`data_format` 8, `analyses_format` 19):
+  every profile at sea that ctddump leaves as a downcast, with a level
+  nrtqclib alone flags for density inversion, gets a reason from its values
+  (`inversion_reason`, with `n_inversions`): broken values named in the
+  configuration (`inversions.platforms`, `inversions.profiles`), density
+  falling from the top to the bottom, values stored to 0.1, sparse levels,
+  a few isolated inversions, or to review. The profile facts show it on
+  every page of the dashboard, and mark a profile to review. Set against
+  234 profiles labelled by eye: 19 of the 22 merges go to review.
+- **The residual on the Analyses:** the Merged passes and upcasts page
+  counts the profiles nrtqclib alone flags 20% or more of, by reason, and
+  lists the platforms with profiles to review (`inversions_reasons`,
+  `inversions_review`, `inversions_review_profiles`). `analyse` prints the
+  residual and the number to review, which `docs/RELEASING.md` now asks to
+  be read before publishing data.
+- **Example profiles:** `config/examples.tsv` names 31 profiles that show
+  the issues found (pressure order, copies, direction marks, values flagged
+  good, the density threshold, platform codes), with the source records
+  each was made from, and `scripts/extract_examples.py` pulls those records
+  from ctddump's per-file Parquet, before the merge and the sort, for
+  figures.
+- **ctddump 0.43.1's links and level marks** (`data_format` 9,
+  `analyses_format` 20): the profile facts say when a profile stands for a
+  group of linked profiles and how many were left out (`dup_reason`,
+  `n_dup_left_out`), and count its repeated levels (`n_obs_dup_copy`,
+  `n_obs_dup_pres`) and the levels whose source held Sea-Bird's bad value
+  (`n_bad_value`). The catalog counts both per dataset (`links`,
+  `values_missing`). The Data conversion page gains tables of the linked
+  profiles and ctddump's pairs by reason (`linked_profiles`,
+  `linked_pairs`), the repeated levels (`levels_repeated`,
+  `levels_repeated_platforms`) and the bad value by platform and input flag
+  (`levels_bad_value`).
+
+### Changed
+
+- **Each linked group is compared once.** ctddump 0.43.1 keeps the
+  profiles it links as the same cast stored again or under another code;
+  the build and the analyses leave out those that do not stand for their
+  group (`is_dup` true, `dup_keep` false), so a cast is not counted twice.
+- **A level without a value counts as no input flag,** whatever its flags
+  say: its input flag, nrtqclib's flag and its tests' flags are set aside
+  when the data is read. Before, a missing value with a producer flag
+  counted as agreement or disagreement, as on the levels ctddump 0.43.1
+  sets missing where the source held Sea-Bird's bad value.
+- **The duplicate checks read what ctddump drops** (`dup_drop`) from
+  0.43.1 on: `n_removed` counts those members, and `conversion_dup_kept`
+  checks the output against them (`as_listed`, `kept_missing`,
+  `dropped_present`). The Data conversion page describes the four reasons.
+- The batch is the chain on ctddump 0.43.1.
+
 ## [0.23.1] - 2026-12-03
 
 ### Fixed
