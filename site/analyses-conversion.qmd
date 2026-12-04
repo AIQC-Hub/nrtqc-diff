@@ -308,10 +308,28 @@ meta ? table(noModeRows, [
 
 ## Duplicates within a product
 
-Step 5 treats two profiles of one product as duplicates when they were
-taken on the same date at the same position, rounded to three decimals of a
-degree (about 100 m or less). The platform code is not part of the match, so
-a group of duplicates is one of three kinds:
+Step 5 groups profiles of one product that are the same cast, for one of
+four reasons (ctddump 0.43 on; before, only the first):
+
+- **The same date and position**, rounded to three decimals of a degree
+  (about 100 m or less). Of each such group ctddump keeps the profile with
+  the most observations, the first to appear when several have as many, and
+  removes the rest.
+- **A copy:** a record stored twice in one file, with the same pressures and
+  temperature and salinity within 0.01. ctddump keeps the first and removes
+  the copy. Where one copy holds its values to fewer decimals, the first may
+  be the coarser one.
+- **The same cast stored again** as another record of the file, binned or
+  shifted differently.
+- **The same levels under another platform code**, within a day and 0.1°.
+
+Only the first two are removed. The others are kept and linked: all of them
+reach nrtqclib, and one stands for its group. This site compares each group
+once, through the profile that stands for it, and leaves the others out (see
+[Linked duplicates](#linked-duplicates) below).
+
+The platform code is not part of the match, so a group of duplicates is one
+of three kinds:
 
 - **Within one platform:** every profile of the group carries the same
   platform code. One platform reported the same cast more than once, or
@@ -321,25 +339,26 @@ a group of duplicates is one of three kinds:
 - **Both:** the group spans two or more platform codes, and at least one of
   them reports the cast more than once. The cast was repeated and renamed.
 
-Of each group ctddump keeps the profile with the most observations, the
-first to appear when several have as many, and removes the rest, so a
-group of two loses one profile. nrtqclib's output holds exactly that
-member of every group.
+The table checks what reached nrtqclib's output against what ctddump says it
+kept. With ctddump 0.43.1, a group is as listed when exactly its members not
+removed are there; before it, when the one member kept is the one with the
+most observations.
 
 ```{ojs}
 dupKept = meta ? app.loadAnalysisTable("conversion_dup_kept") : null
+keptKeys = ["most_obs", "first_of_tied", "other", "none", "several", "as_listed", "kept_missing", "dropped_present"]
 keptRows = dupKept && dupKept.length
   ? app.widen(dupKept, { index: ["dataset_id"], column: "kept_by", value: "n_groups" })
-      .map((r) => ({ ...r, key: r.dataset_id, n_groups: ["most_obs", "first_of_tied", "other", "none", "several"].reduce((s, k) => s + (r[k] ?? 0), 0) }))
-      .map((r) => ({ ...r, off: (r.other ?? 0) + (r.none ?? 0) + (r.several ?? 0) }))
+      .map((r) => ({ ...r, key: r.dataset_id, n_groups: keptKeys.reduce((s, k) => s + (r[k] ?? 0), 0) }))
+      .map((r) => ({ ...r, rule: (r.most_obs ?? 0) + (r.first_of_tied ?? 0) + (r.as_listed ?? 0) }))
+      .map((r) => ({ ...r, off: r.n_groups - r.rule }))
       .sort(byDataset)
   : []
 meta && keptRows.length ? table(keptRows, [
   { key: "dataset_id", label: "Product", align: "left", format: name },
   { key: "n_groups", label: "Groups" },
-  { key: "most_obs", label: "Most observations", format: (v, r) => `${app.formatCount(v ?? 0)} (${app.formatShare(v ?? 0, r.n_groups)})`, title: "One member has more observations than any other" },
-  { key: "first_of_tied", label: "First of the tied", format: (v, r) => `${app.formatCount(v ?? 0)} (${app.formatShare(v ?? 0, r.n_groups)})`, title: "Several members share the most observations; the first in ctddump's order is kept" },
-  { key: "off", label: "Otherwise", title: "Another member, none or several reached the output" }
+  { key: "rule", label: "As ctddump states", format: (v, r) => `${app.formatCount(v)} (${app.formatShare(v, r.n_groups)})`, title: "The members ctddump says it kept, and no others, reached nrtqclib" },
+  { key: "off", label: "Otherwise", title: "A member kept is missing from nrtqclib's output, or one removed is there" }
 ]) : html``
 ```
 
@@ -459,4 +478,118 @@ meta && dupSets ? table(
     { key: "n_removed", label: "Removed" }
   ]
 ) : html``
+```
+
+## Linked duplicates
+
+The profiles ctddump links but keeps (above), by the reason it gives. A
+profile can have several reasons, joined by a plus. Of each group, the
+profile that stands for it is compared, and the others are left out of
+every count on this site, so a cast stored twice is not counted twice.
+
+```{ojs}
+linkedRows = meta ? (app.loadAnalysisTable("linked_profiles").then((r) => r ?? [])) : []
+meta && linkedRows.length ? table(linkedRows.map((r) => ({ ...r, key: `${r.dataset_id}|${r.dup_reason}` })).sort((a, b) => byDataset(a, b) || b.n_linked - a.n_linked), [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "dup_reason", label: "Reason", align: "left", format: (v) => v || "none" },
+  { key: "n_groups", label: "Groups" },
+  { key: "n_linked", label: "Profiles linked" },
+  { key: "n_kept", label: "Compared", title: "Profiles standing for their group" },
+  { key: "n_left_out", label: "Left out" },
+  { key: "n_obs_left_out", label: "Their observations" }
+]) : html`<p>The data predate ctddump 0.43: no profile is linked.</p>`
+```
+
+ctddump also lists each pair of linked profiles, with how many of their
+levels the input flags differently. Where the flags of a pair differ, the
+profile compared carries one producer's judgement and the profile left out
+the other's; which is right is for the producer to say.
+
+```{ojs}
+pairRows = meta ? (app.loadAnalysisTable("linked_pairs").then((r) => r ?? [])) : []
+meta && pairRows.length ? table(pairRows.map((r) => ({ ...r, key: `${r.dataset_id}|${r.reason}` })).sort((a, b) => byDataset(a, b) || String(a.reason).localeCompare(String(b.reason))), [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "reason", label: "Reason", align: "left", format: (v) => v },
+  { key: "n_pairs", label: "Pairs" },
+  { key: "n_dropped", label: "One removed", title: "Pairs of which ctddump removed one profile or both" },
+  { key: "n_qc_differ", label: "Flags differ", format: (v, r) => `${app.formatCount(v ?? 0)} (${app.formatShare(v ?? 0, r.n_pairs)})`, title: "Pairs whose input flags differ at some level, in temperature, salinity or pressure" },
+  { key: "n_temp_qc_differ", label: "Temperature" },
+  { key: "n_psal_qc_differ", label: "Salinity" },
+  { key: "n_pres_qc_differ", label: "Pressure" }
+]) : html``
+```
+
+## Repeated levels
+
+ctddump marks a level that repeats an earlier level of its profile and
+removes none: a copy repeats the pressure, temperature and salinity, and
+the rest repeat only the pressure, as a cast that pauses at one depth does.
+The counts are over the profiles compared.
+
+```{ojs}
+repeatRows = meta ? (app.loadAnalysisTable("levels_repeated").then((r) => r ?? [])) : []
+repeatWide = repeatRows.length
+  ? app.widen(repeatRows, { index: ["dataset_id"], column: "kind", value: "n_obs" })
+      .map((r) => ({
+        ...r, key: r.dataset_id,
+        profiles: Math.max(...repeatRows.filter((x) => x.dataset_id === r.dataset_id).map((x) => x.n_profiles)),
+        platforms: Math.max(...repeatRows.filter((x) => x.dataset_id === r.dataset_id).map((x) => x.n_platforms))
+      }))
+      .sort(byDataset)
+  : []
+meta && repeatWide.length ? table(repeatWide, [
+  { key: "dataset_id", label: "Product", align: "left", format: name },
+  { key: "copy", label: "Copies", format: (v) => app.formatCount(v ?? 0), title: "Levels repeating the pressure, temperature and salinity of an earlier level" },
+  { key: "pres", label: "Pressure only", format: (v) => app.formatCount(v ?? 0), title: "Levels repeating only the pressure of an earlier level" },
+  { key: "profiles", label: "Profiles, at least", title: "The larger of the profile counts of the two kinds" },
+  { key: "platforms", label: "Platforms, at least" }
+]) : html`<p>The data predate ctddump 0.43: no level is marked.</p>`
+```
+
+The platforms with the most repeated levels, per product:
+
+```{ojs}
+repeatPlatforms = meta ? (app.loadAnalysisTable("levels_repeated_platforms").then((r) => r ?? [])) : []
+viewof repeatDataset = meta && repeatPlatforms.length
+  ? Inputs.select([...new Set(repeatPlatforms.map((r) => r.dataset_id))], { label: "Product", format: name })
+  : html``
+```
+
+```{ojs}
+meta && repeatPlatforms.length ? table(
+  repeatPlatforms.filter((r) => r.dataset_id === repeatDataset).map((r) => ({ ...r, key: r.platform_code })),
+  [
+    { key: "platform_code", label: "Platform", align: "left", format: (v) => v },
+    { key: "n_obs", label: "Repeated levels" },
+    { key: "n_copy", label: "Copies" },
+    { key: "n_pres", label: "Pressure only" },
+    { key: "n_profiles", label: "Profiles" }
+  ]
+) : html``
+```
+
+## Sea-Bird's bad value
+
+Some producers store -9.99e-29, Sea-Bird's marker for a bad value, as a
+temperature or salinity, where the files' fill value is something else.
+ctddump sets it missing and keeps the level. The comparison counts a level
+without a value as no input flag, whatever its flags say: without that, a
+producer flag of 1 on the marker would count as the two sources agreeing on
+a value that is not there. Most of these levels are flagged bad by their
+producer, but not all. The table counts them in the profiles compared, by
+platform and the input flag they carry.
+
+```{ojs}
+markerRows = meta ? (app.loadAnalysisTable("levels_bad_value").then((r) => r ?? [])) : []
+meta && markerRows.length ? table(
+  markerRows.map((r) => ({ ...r, key: `${r.dataset_id}|${r.platform_code}|${r.variable}|${r.input_flag}` })).sort((a, b) => byDataset(a, b) || b.n_obs - a.n_obs),
+  [
+    { key: "dataset_id", label: "Product", align: "left", format: name },
+    { key: "platform_code", label: "Platform", align: "left", format: (v) => v },
+    { key: "variable", label: "Variable", align: "left", format: (v) => v },
+    { key: "input_flag", label: "Input flag", align: "left", format: (v) => v || "none" },
+    { key: "n_obs", label: "Levels" },
+    { key: "n_profiles", label: "Profiles" }
+  ]
+) : html`<p>No level held the marker, or the data predate ctddump 0.43.1.</p>`
 ```

@@ -30,6 +30,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   each was made from, and `scripts/extract_examples.py` pulls those records
   from ctddump's per-file Parquet, before the merge and the sort, for
   figures.
+- **ctddump 0.43.1's links and level marks** (`data_format` 9,
+  `analyses_format` 20): the profile facts say when a profile stands for a
+  group of linked profiles and how many were left out (`dup_reason`,
+  `n_dup_left_out`), and count its repeated levels (`n_obs_dup_copy`,
+  `n_obs_dup_pres`) and the levels whose source held Sea-Bird's bad value
+  (`n_bad_value`). The catalog counts both per dataset (`links`,
+  `values_missing`). The Data conversion page gains tables of the linked
+  profiles and ctddump's pairs by reason (`linked_profiles`,
+  `linked_pairs`), the repeated levels (`levels_repeated`,
+  `levels_repeated_platforms`) and the bad value by platform and input flag
+  (`levels_bad_value`).
+
+### Changed
+
+- **Each linked group is compared once.** ctddump 0.43.1 keeps the
+  profiles it links as the same cast stored again or under another code;
+  the build and the analyses leave out those that do not stand for their
+  group (`is_dup` true, `dup_keep` false), so a cast is not counted twice.
+- **A level without a value counts as no input flag,** whatever its flags
+  say: its input flag, nrtqclib's flag and its tests' flags are set aside
+  when the data is read. Before, a missing value with a producer flag
+  counted as agreement or disagreement, as on the levels ctddump 0.43.1
+  sets missing where the source held Sea-Bird's bad value.
+- **The duplicate checks read what ctddump drops** (`dup_drop`) from
+  0.43.1 on: `n_removed` counts those members, and `conversion_dup_kept`
+  checks the output against them (`as_listed`, `kept_missing`,
+  `dropped_present`). The Data conversion page describes the four reasons.
+- The batch is the chain on ctddump 0.43.1.
 
 ## [0.23.1] - 2026-12-03
 
