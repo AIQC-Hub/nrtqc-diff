@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-04
+
 ### Added
 
 - **Density inversion reasons** (`data_format` 8, `analyses_format` 19):
