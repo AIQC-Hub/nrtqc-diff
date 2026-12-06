@@ -22,6 +22,7 @@ from nrtqc_diff.analyse import (
     dropped_tables,
     input_flag_table,
     land_causes,
+    match_profiles,
     match_tables,
     only_set_aside,
     overlap_table,
@@ -1315,6 +1316,40 @@ def test_meta_records_the_provenance_with_the_config_checksum(analysed):
     assert meta["nrtqc_parameters"] == {
         "nrtqclib": {"qc_item_sets": {}, "datasets": {}}
     }
+
+
+def _copies(platforms, numbers, when, lon=10.0, lat=55.0):
+    """Profiles ready to match, all at one time and position."""
+    n = len(numbers)
+    return pl.DataFrame(
+        {
+            "platform_code": platforms
+            if isinstance(platforms, list)
+            else [platforms] * n,
+            "profile_no": numbers,
+            "profile_timestamp": [when] * n,
+            "_lon": [lon] * n,
+            "_lat": [lat] * n,
+            "_date": [when.date()] * n,
+        }
+    )
+
+
+@pytest.mark.parametrize("same_platform", [True, False])
+def test_copies_of_a_cast_pair_the_same_way_every_time(same_platform):
+    """Copies tie on time and position; the keys decide, not the row order."""
+    when = datetime(2020, 5, 1, 12, 0)
+    mine = _copies("A", [3, 1, 2], when)
+    theirs = _copies(["A", "A", "A", "A"], [7, 5, 8, 6], when)
+    pairs = set()
+    for seed in range(20):
+        out = match_profiles(
+            mine.sample(fraction=1.0, shuffle=True, seed=seed),
+            theirs.sample(fraction=1.0, shuffle=True, seed=seed + 100),
+            same_platform=same_platform,
+        )
+        pairs.add(tuple(sorted(zip(out["profile_no"], out["profile_no_c"]))))
+    assert pairs == {((1, 5), (2, 6), (3, 7))}
 
 
 def test_coverage_is_the_first_and_last_profile_date():

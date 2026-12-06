@@ -3766,7 +3766,9 @@ def match_profiles(
     the nine cells around each profile rather than on every profile of the
     day. Each profile is paired at most once, the closest in time first,
     then in position, and without the platform code a partner on the same
-    platform before any other.
+    platform before any other. Ties, as between copies of one cast, go to
+    the lowest platform code and profile number on each side, so the same
+    inputs always give the same pairs.
 
     :param mine: The first product, from :func:`_match_frame`.
     :param theirs: The second product, the same way.
@@ -3813,17 +3815,21 @@ def match_profiles(
             (pl.col("platform_code") != pl.col("platform_code_c")).alias("_other")
         )
         order = ["_other"] + order
-    candidates = candidates.sort(order)
-
     # Pair greedily, best candidates first. One round keeps each profile's
     # best partner and drops pairs whose partner is taken twice; the next
     # round offers what is left its next best, until nothing changes.
     mine_key = ["platform_code", "profile_no"]
     theirs_key = ["platform_code_c", "profile_no_c"]
+    # Copies of one cast tie on time and position, so the keys break ties:
+    # without them the pairs would depend on the order the join returns,
+    # which changes from run to run. The anti joins below do not keep the
+    # order either, so every round sorts again.
+    order = order + mine_key + theirs_key
     matched = []
     for _ in range(MATCH_ROUNDS):
         if candidates.height == 0:
             break
+        candidates = candidates.sort(order)
         chosen = candidates.unique(mine_key, keep="first", maintain_order=True).unique(
             theirs_key, keep="first", maintain_order=True
         )

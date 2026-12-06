@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-06
+
+### Fixed
+
+- **The NRT to CORA matching gives the same pairs every run.** Copies of
+  one cast tie on time and position, and the order the candidates came
+  back in decided between them, which changed from run to run:
+  `conversion_match`, `conversion_coverage`, `conversion_overlap`,
+  `cora_pairs` and `cora_flags` moved by a few pairs between builds of the
+  same batch (Mediterranean NRT global: 73,823 or 73,825 pairs). Ties now
+  go to the lowest platform code and profile number on each side.
+
 ## [0.26.0] - 2026-12-06
 
 ### Added
