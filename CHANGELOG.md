@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-12-06
+
 ### Fixed
 
 - **The NRT to CORA matching gives the same pairs every run.** Copies of
