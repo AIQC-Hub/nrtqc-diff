@@ -320,6 +320,8 @@ name or columns.
 | `classes_platforms` | dataset, side, class, platform: the ten with the most profiles in the class | profiles, one-sided levels, and the platform's share of the class's profiles |
 | `classes_labelled` | labelled profile (`label_id`) and its published match | `dataset_id`, `label`, `profile_id` (empty when not published) and the profile's class columns |
 | `classes_validation` | label, side, class (`not_published` when the build left the profile out; empty when the side flags no level of it alone) | labelled profiles (`n_profiles`): a label matching several published profiles counts each |
+| `profile_issues` | dataset, issue (`any` for a profile with at least one) | compared profiles in the product (`n_compared`), those with the issue (`n_profiles`, `share`), and how the flags treat them: no level flagged by either side (`n_neither`, `share_neither`), by the producer only (`n_original_only`), by nrtqclib only (`n_nrtqclib_only`), by both (`n_both`). Every compared profile, published or not (see [Profile issues](#profile-issues)) |
+| `profile_issue_examples` | dataset, issue, kind (`neither`, `flagged`), example | up to three profiles of each kind with the most of the issue (`measure`, `value`): platform, profile number, `profile_id` when published, time, position, levels, `treatment`, every issue the profile has (`issues`) and `merged_by` |
 | `inversions_reasons` | dataset, `inversion_reason` | profiles with a density inversion reason (see [Density inversion reasons](#density-inversion-reasons)), their platforms and the levels nrtqclib alone flags for density inversion (`n_profiles`, `n_platforms`, `n_flagged`), and the same for the residual (`n_residual_profiles`, `n_residual_platforms`, `n_residual_flagged`) |
 | `inversions_review` | dataset, platform with a residual profile to review | those profiles (`n_profiles`), their flagged levels (`n_flagged`) and the platform's residual profiles (`n_residual`) |
 | `inversions_review_profiles` | residual profile to review | `n_good`, `n_flagged`, `share_flagged`, `n_inversions`, and the profile's `nrtqclib_class`, `merged_by` and `profile_tags`, the highest share first |
@@ -668,6 +670,59 @@ merged); 5 of the 7 sparse ones are `sparse_levels`, and all the upside
 down ones `density_falls` (5) and broken ones `broken_values` (6). Of the
 92 single casts labelled inversions at sharp gradients, 42 are
 `at_gradient`, 29 `near_threshold` and 3 `unexplained`.
+
+### Profile issues
+
+The classes explain why the two sides' flags differ, so they are decided
+for the published profiles only. An issue of the profile as a whole is
+there whatever the flags say, so `profile_issues` looks for it in every
+compared profile, published or not, from the measures the classes take
+(`nrtqc_diff/issues.py`), and counts how the flags treat the profiles that
+have it. The headline is `n_neither`: profiles with the issue that neither
+the producer nor nrtqclib flags a level of, which both QC systems pass
+whole and the build does not publish.
+
+| Issue | From |
+|---|---|
+| `linked` | ctddump links it to other profiles of the same cast (the group is compared once, through this profile) |
+| `merged_passes` | ctddump's `mixed` mark or our own signs, as for the class (`merged_by`) |
+| `upcast` | ctddump's `up` mark |
+| `on_land` | a position on land by seastamp's bathymetry, as in [The groups](#the-groups) |
+| `density_falls` | the top denser than the bottom by more than 0.05 kg/m³, leaving out the levels both sides flag |
+| `pressure_repeats` | at least one level repeating only the pressure of one above (ctddump's `obs_dup`) |
+| `level_copies` | at least one level copying every value of one above |
+| `bad_value` | Sea-Bird's bad value stored as data, set missing by ctddump |
+| `coarse_resolution` | 95% of the temperatures or salinities on a 0.1 step |
+
+Sparse levels are left out: a float sampling every 10 dbar samples as
+designed, even though nrtqclib's tests read such a profile differently.
+An upcast is data, not an error, but neither QC system tells a profile's
+direction, so it is counted. A profile with no level flagged can still
+have its time or position flagged; the treatment reads the levels only.
+"No level flagged" is the trimming rule's opposite, so those profiles are
+exactly the ones the build leaves out.
+
+Two issues read the treatment with care. Since 0.24.0 the levels holding
+Sea-Bird's bad value count as "no input flag", so for `bad_value` the
+treatment says how the profile's other levels are flagged; the producer's
+flags at the marker are in `levels_bad_value`. For `merged_passes`, one of
+our own signs is nrtqclib's flags flipping from level to level, which
+needs nrtqclib to flag something, so the count with no level flagged is a
+lower bound.
+
+`profile_issue_examples` gives, per product and issue, the three profiles
+with the most of the issue that no side flags, and the three that some
+side does: ranked by the repeated levels, the density fall, the bad values
+or the height above sea level, by the levels where nothing says more, ties
+by platform and profile number. They complement the hand-picked
+`config/examples.tsv` ([Example profiles](#example-profiles)). Those no
+side flags are not published, so they have no `profile_id`, and the
+dashboard cannot show them; platform, profile number and time find them in
+nrtqclib's output.
+
+The pass takes the classes' measures over every compared profile (1.26
+million in the `test_nrt` batch, against 337,000 published), so it runs in
+`analyse` rather than the build, and adds no file to the data release.
 
 ### Density inversion reasons
 
