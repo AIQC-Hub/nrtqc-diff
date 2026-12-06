@@ -66,6 +66,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="Override analyses.out_dir from the configuration.",
     )
     analyse.add_argument(
+        "-d",
+        "--data-dir",
+        default=None,
+        help=(
+            "Read the published profiles from here rather than the data "
+            "directory named in the configuration."
+        ),
+    )
+    analyse.add_argument(
         "-q",
         "--quiet",
         action="store_true",
@@ -86,6 +95,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     try:
         config = read_config(args.config)
         if args.command == "analyse":
+            if args.data_dir:
+                config = replace(config, data_dir=args.data_dir)
             if args.out_dir and config.analyses is not None:
                 config = replace(
                     config, analyses=replace(config.analyses, out_dir=args.out_dir)

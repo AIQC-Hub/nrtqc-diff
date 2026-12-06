@@ -66,6 +66,24 @@ function modeClause(mode) {
   return `AND data_mode = ${literal(String(mode))}`;
 }
 
+/** The column holding each side's class, as the build names them. */
+const CLASS_COLUMNS = { nrtqclib: "nrtqclib_class", original: "original_class" };
+
+/**
+ * The WHERE clause restricting a profile query to one side's class.
+ *
+ * The column comes from a fixed list and the class goes through `literal()`,
+ * since both arrive from a choice on the page.
+ *
+ * @param {object|null} filter `{side, key}` from `classOptions`, or null.
+ * @returns {string} SQL beginning with `AND`, or an empty string.
+ */
+function classClause(filter) {
+  const column = CLASS_COLUMNS[filter?.side];
+  if (!column || !filter.key) return "";
+  return `AND ${column} = ${literal(String(filter.key))}`;
+}
+
 let profileColumnsPromise = null;
 
 /**
@@ -119,6 +137,8 @@ async function orderColumn(name) {
  * @param {boolean} [request.descending=true] the direction of the order.
  * @param {string|null} [request.platform=null] one `platform_code` only.
  * @param {string} [request.mode="all"] one data mode group only.
+ * @param {object|null} [request.classFilter=null] one side's class only,
+ *        `{side, key}` from `classOptions`.
  * @returns {Promise<Array<object>>}
  */
 export async function profileSummary(datasets, request = {}) {
@@ -130,6 +150,7 @@ export async function profileSummary(datasets, request = {}) {
     descending = true,
     platform = null,
     mode = ALL_MODES,
+    classFilter = null,
   } = request;
   const ids = datasets.map((entry) => entry.id);
   return query(`
@@ -138,6 +159,7 @@ export async function profileSummary(datasets, request = {}) {
     WHERE dataset_id IN (${literalList(ids)})
       ${platformClause(platform)}
       ${modeClause(mode)}
+      ${classClause(classFilter)}
       ${searchClause(search)}
     ORDER BY ${await orderColumn(orderBy)} ${descending ? "DESC" : "ASC"}, profile_id
     LIMIT ${Number(limit)} OFFSET ${Number(offset)}
@@ -155,13 +177,15 @@ export async function profileSummary(datasets, request = {}) {
  * @param {string} [search=""] text to match, empty for all.
  * @param {string|null} [platform=null] one `platform_code` only.
  * @param {string} [mode="all"] one data mode group only.
+ * @param {object|null} [classFilter=null] one side's class only.
  * @returns {Promise<number>}
  */
 export async function profileCount(
   datasets,
   search = "",
   platform = null,
-  mode = ALL_MODES
+  mode = ALL_MODES,
+  classFilter = null
 ) {
   const ids = datasets.map((entry) => entry.id);
   const rows = await query(`
@@ -170,6 +194,7 @@ export async function profileCount(
     WHERE dataset_id IN (${literalList(ids)})
       ${platformClause(platform)}
       ${modeClause(mode)}
+      ${classClause(classFilter)}
       ${searchClause(search)}
   `);
   return Number(rows[0]?.n ?? 0);

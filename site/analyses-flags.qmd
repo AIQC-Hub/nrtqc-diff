@@ -27,6 +27,10 @@ disagreement in turn, because they can be read to different depths:
   which of its checks failed, so these can be traced to the checks behind
   them, and set against whether the producer runs the same test and how
   the two designs of a test can differ.
+- [Why the flags differ](analyses-classes.qmd): both sides at once, profile
+  by profile: each profile a side alone flags gets a class saying why, from
+  merged passes and broken values to values stored too coarsely for
+  nrtqclib's thresholds.
 
 ```{ojs}
 //| output: false

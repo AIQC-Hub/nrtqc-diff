@@ -34,6 +34,7 @@ from nrtqc_diff.analyse import (
     run_analyses,
     shape_table,
 )
+from nrtqc_diff.build import build_site_data
 from nrtqc_diff.config import VariableSpec, read_config
 from nrtqc_diff.reports import (
     CTDDUMP_STEPS_BEFORE_0_38,
@@ -276,6 +277,8 @@ def analysed(tmp_path):
     )
     (tmp_path / "batch").mkdir()
     (tmp_path / "batch" / "nrt_qc_config.yaml").write_bytes(b"qc: {}\n")
+    # The analyses read the published profiles, so the build comes first.
+    build_site_data(read_config(str(config)))
     run_analyses(read_config(str(config)))
     return tmp_path / "analyses"
 
@@ -1337,6 +1340,15 @@ def test_meta_lists_the_tables_and_rules(analysed):
     assert meta["tables"] == written
     assert meta["rules"]["estimated_delayed"]["min_share"] == 0.6
     assert [g["key"] for g in meta["groups"]][0] == "land"
+    assert meta["rules"]["classes"]["thresholds"]["most"] == 0.5
+
+
+def test_the_classes_are_read_from_the_build(analysed):
+    classes = table(analysed, "classes")
+    assert classes.height
+    for (dataset, side), group in classes.group_by("dataset_id", "side"):
+        assert group["share_levels"].sum() == pytest.approx(1.0, abs=1e-3)
+    assert set(classes["side"]) <= {"nrtqclib", "original"}
 
 
 def test_report_folders_follow_symbolic_links(tmp_path):
@@ -1409,7 +1421,9 @@ def test_a_dataset_filed_whole_is_left_out_of_the_data_mode_tables(analysed):
     whole = dict(raw["datasets"][0], id="whole", data_mode="delayed")
     raw["datasets"].append(whole)
     raw["analyses"]["out_dir"] = "analyses_whole"
+    raw["site"]["data_dir"] = "out_whole"
     config.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    build_site_data(read_config(str(config)))
     run_analyses(read_config(str(config)))
     out = analysed.parent / "analyses_whole"
 

@@ -53,6 +53,65 @@ const QC_CHECKS = new Map([
 ]);
 
 /**
+ * A check's name in words, from the item part of its column name:
+ * `density_inversion` is "Density inversion". The item itself when the
+ * check is not one of nrtqclib's.
+ *
+ * @param {string} item
+ * @returns {string}
+ */
+export function checkLabel(item) {
+  return QC_CHECKS.get(item)?.label ?? item;
+}
+
+/**
+ * The two sides a profile class is given for, named as the categories name
+ * them: the levels only nrtqclib flags, and those only the original flags.
+ */
+export const CLASS_SIDES = [
+  { key: "nrtqclib", label: "nrtqclib only", who: "nrtqclib" },
+  { key: "original", label: "Original only", who: "the original" },
+];
+
+/**
+ * The choices of the dashboard's class filter: any profile first, then the
+ * classes each side can be given, in the order nrtqc-diff's rules apply
+ * them. A class one side cannot be given is offered under the other only.
+ * Empty when the catalog has no classes, as a build before data format 10.
+ *
+ * @param {object} catalog catalog.json.
+ * @returns {Array<object>} `{side, key, group, label, description}`, with
+ *          `side` and `key` null for any profile.
+ */
+export function classOptions(catalog) {
+  const classes = catalog?.classes;
+  if (!classes?.classes) return [];
+  const options = [
+    {
+      side: null,
+      key: null,
+      group: null,
+      label: "Any profile",
+      description: "Every profile, whatever the reason the two sides differ on it.",
+    },
+  ];
+  for (const side of CLASS_SIDES) {
+    for (const [key, words] of Object.entries(classes.classes)) {
+      const only = classes.one_side?.[key];
+      if (only && only !== side.key) continue;
+      options.push({
+        side: side.key,
+        key,
+        group: side.label,
+        label: classes.names?.[key] ?? key,
+        description: `Levels only ${side.who} flags: ${words}.`,
+      });
+    }
+  }
+  return options;
+}
+
+/**
  * What the flag scheme calls one value.
  *
  * @param {number|string|null} value

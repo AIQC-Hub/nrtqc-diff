@@ -6,8 +6,10 @@ in R with ggplot2, rather than in the browser like the rest of the site.
 
 ```
 nrtqclib output (2.2 GB)  ──┐
-ctddump reports, dups (TSV) ├─ nrtqc-diff analyse ─→ site/data/analyses/tables/*.csv
-seastamp reports (TSV)    ──┘                      ─→ site/data/analyses/meta.json
+ctddump reports, dups (TSV) │
+seastamp reports (TSV)      ├─ nrtqc-diff analyse ─→ site/data/analyses/tables/*.csv
+site/data/profiles.parquet  │                      ─→ site/data/analyses/meta.json
+  (nrtqc-diff build)      ──┘
                                                             │
                        Rscript analysis/run_all.R  ←────────┘
                                 │
@@ -18,10 +20,14 @@ seastamp reports (TSV)    ──┘                      ─→ site/data/analys
 
 From a checkout whose `data/` holds the `nrtqclib` batch, with the ctddump
 and seastamp reports beside it (see the `analyses` section of
-`config/test_nrt.yaml`):
+`config/test_nrt.yaml`), after `nrtqc-diff build` with the same
+configuration: the profile classes are read from the published profiles,
+not worked out again, and a build of another `data_format`, or one without
+a configured dataset, stops the run. `-d` reads a build written elsewhere.
 
 ```bash
-uv run nrtqc-diff analyse -c config/test_nrt.yaml   # about 8 minutes, 4.4 GB
+uv run nrtqc-diff build -c config/test_nrt.yaml     # first
+uv run nrtqc-diff analyse -c config/test_nrt.yaml   # about 10 minutes, 5.0 GB
 Rscript analysis/run_all.R                          # about 15 seconds
 quarto render site
 ```
@@ -52,7 +58,9 @@ The Python step is careful about memory in two ways, both measured:
   them one at a time instead, which took its peak on the Arctic NRT file
   from 5.9 GB to 2.7 GB.
 
-The full batch peaks at about 4.4 GB. To check a change against that, run it
+The full batch peaks at about 5.0 GB, in the build and the analyse alike,
+though one build in three measured reached 6.0 GB, so leave room. To check
+a change against that, run it
 under a memory limit, for example `systemd-run --user --scope -p MemoryMax=8G`.
 
 ### R packages
@@ -99,6 +107,30 @@ The report folders are resolved through symbolic links before `..`: they sit
 next to the batch, which is reached through the `data` link, so
 `../data/../ctddump` means the folder beside where the link points. A report
 folder left out of the section only leaves its tables out.
+
+The `classes` section, which the build reads too, names what the
+[profile classes](#profile-classes) cannot find from the values:
+
+```yaml
+classes:
+  labels: profile_labels.tsv        # the profiles labelled by eye
+  platforms:
+    OCL0077: broken_values
+  profiles:                         # per dataset: profile numbers are
+    ar_ar:
+      "TOP-1:3": broken_values
+  thresholds:                       # optional: any field of ClassRules
+    isolated_max: 8
+```
+
+The platforms and profiles are those whose values are broken where the
+producer flags them good, found by looking at them. The older `inversions`
+section, with the same two keys, is still read and added to them. The
+thresholds are the fields of `ClassRules` in `src/nrtqc_diff/config.py`,
+where each is described; a threshold left out keeps its default, and
+`meta.json` records them all as `rules.classes.thresholds`.
+`config/profile_labels.tsv` holds only profile keys, times, file names and
+labels, no values, like `config/examples.tsv`.
 
 ### Provenance
 
@@ -283,9 +315,14 @@ name or columns.
 | `pressure_repeat_platforms` | dataset, flag, `pres_order`, platform with a repeated pressure | its profiles with one, its repeats, the copied ones, and how many of each the input flags |
 | `density_threshold` | dataset, platform group (`ice_tethered` or `other`), measure (`level`: kg/m³ between levels; `dbar`: per dbar), band (`lower` exclusive, `upper` inclusive, empty for the last) | density inversions, and how many the input flags at either level (`n_flagged`), the deeper one (`n_flagged_deeper`) and the upper one (`n_flagged_upper`) |
 | `density_platforms` | dataset, platform, its group and median level spacing (`spacing_dbar`), for platforms with an inversion | pairs of levels, inversions, those up to 0.05 kg/m³ (`n_small`) and above it (`n_clear`), and how many the input flags |
+| `classes` | dataset, side (`nrtqclib`, `original`), class, and for nrtqclib's side the test behind most of its one-sided levels (`test`) | profiles (`n_profiles`), their platforms (`n_platforms`), their one-sided levels per variable (`n_levels_{variable}`) and in all (`n_levels`), and their share of the side's one-sided levels (`share_levels`) and of its profiles with any (`share_profiles`) in the dataset; see [Profile classes](#profile-classes) |
+| `classes_tags` | dataset, combination of `profile_tags` (empty: none) | profiles with a class on either side, and each side's one-sided levels (`n_levels_nrtqclib`, `n_levels_original`) |
+| `classes_platforms` | dataset, side, class, platform: the ten with the most profiles in the class | profiles, one-sided levels, and the platform's share of the class's profiles |
+| `classes_labelled` | labelled profile (`label_id`) and its published match | `dataset_id`, `label`, `profile_id` (empty when not published) and the profile's class columns |
+| `classes_validation` | label, side, class (`not_published` when the build left the profile out; empty when the side flags no level of it alone) | labelled profiles (`n_profiles`): a label matching several published profiles counts each |
 | `inversions_reasons` | dataset, `inversion_reason` | profiles with a density inversion reason (see [Density inversion reasons](#density-inversion-reasons)), their platforms and the levels nrtqclib alone flags for density inversion (`n_profiles`, `n_platforms`, `n_flagged`), and the same for the residual (`n_residual_profiles`, `n_residual_platforms`, `n_residual_flagged`) |
 | `inversions_review` | dataset, platform with a residual profile to review | those profiles (`n_profiles`), their flagged levels (`n_flagged`) and the platform's residual profiles (`n_residual`) |
-| `inversions_review_profiles` | residual profile to review | `n_good`, `n_flagged`, `share_flagged`, `n_inversions`, `inversion_median`, `density_fall`, `level_spacing`, the highest share first |
+| `inversions_review_profiles` | residual profile to review | `n_good`, `n_flagged`, `share_flagged`, `n_inversions`, and the profile's `nrtqclib_class`, `merged_by` and `profile_tags`, the highest share first |
 | `linked_profiles` | dataset, `dup_reason` | ctddump's linked profiles (0.43 on, see [Linked profiles and level marks](#linked-profiles-and-level-marks)): groups, profiles linked, kept and compared (`n_kept`), left out (`n_left_out`) and their observations (`n_obs_left_out`) |
 | `linked_pairs` | dataset, reason | ctddump's `<stem>.pairs.tsv` beside `markdup`'s output: pairs, pairs of which `dedup` removed one or both (`n_dropped`), and pairs whose input flags differ at some level, per variable and in any (`n_qc_differ`) |
 | `levels_repeated` | dataset, kind (`copy`, `pres`) | levels ctddump's `obs_dup` marks as repeating an earlier level, in the profiles compared, with their profiles and platforms |
@@ -513,6 +550,106 @@ platforms table adds `n_error` and `n_warning`. Five products have no
 `DIRECTION` variable in any file, which `direction_files` shows once per
 product, and every merged profile there is an error for that reason.
 
+### Profile classes
+
+A profile where the two sides disagree usually disagrees for one reason,
+and the reason is often not a test at all: two passes merged into one
+profile, a broken sensor, or values stored too coarsely for nrtqclib's
+thresholds. `src/nrtqc_diff/classes.py` gives every published profile a
+class per side, by the first rule that holds: why nrtqclib alone flags
+levels of it (`nrtqclib_class`) and why the producer alone does
+(`original_class`), null for a side that flags nothing on its own. The two
+sides get classes of their own because on the same profile their flags
+often have different reasons. No flag changes; a class explains a
+difference, it does not remove it. "One-sided levels" are a side's levels of
+`nrtqclib_only` or `original_only`, counted per variable, and "most" is at
+least half of them (`most`).
+
+| Class | Side | Rule |
+|---|---|---|
+| `broken_values` | both | the platform or profile is named in `classes.platforms` or `classes.profiles` after looking at it |
+| `other_variable` | both | most one-sided levels sit where the other variable is flagged bad by both sides: nrtqclib carries a bad temperature over to salinity (`temp_to_psal`), or a side's density test reads the bad values |
+| `merged_passes` | both | ctddump marks the profile `mixed`; or, unless it marks it `up`, nrtqclib's flags flip between good and bad from level to level, or ctddump's measures show both two branches (not on values stored to 0.1) and dense, irregular pressures (not on sparse levels), by thresholds of our own; `merged_by` says which |
+| `upcast` | both | ctddump marks it `up` |
+| `density_falls` | both | the top is denser than the bottom by more than 0.05 kg/m³, leaving out the levels both sides flag: upside down, or broken values |
+| `pressure_problem` | both | nrtqclib's pressure increasing test is behind most of its one-sided levels, or most sit at a level repeating only the pressure of one above (ctddump's `obs_dup`) |
+| `repeated_levels` | both | the same for the stuck value test and levels copying one above |
+| `regional_range` | nrtqclib | its regional range test is behind most of its one-sided levels |
+| `out_of_range` | nrtqclib | its global range test is |
+| `whole_profile` | both | the side calls no level of the variable good, or flags the time or the position |
+| `coarse_resolution` | nrtqclib | 95% of the temperatures or salinities are on a 0.1 step, the median inversion is at most 0.15 kg/m³, and the density inversion, spike or gradient test is behind the levels |
+| `sparse_levels` | nrtqclib | the median step between levels is 5 dbar or more, with the same tests behind them |
+| `surface_or_bottom` | both | every one-sided level is above, or below, the levels the side calls good |
+| `probably_bad` | producer | every one-sided level is flagged 3 |
+| `near_threshold` | nrtqclib | most one-sided levels fail within the products' own margin: a density inversion up to 0.05 kg/m³, a spike or gradient up to twice nrtqclib's threshold |
+| `at_gradient` | nrtqclib | its density inversion test is behind most one-sided levels, and most sit where temperature changes by 0.1 °C per dbar or more, or salinity by 0.05, from three levels above to three below |
+| `below_threshold` | producer | most one-sided levels come within half of nrtqclib's spike or gradient threshold |
+| `isolated` | both | at most 8 one-sided levels per variable |
+| `unexplained` | both | none of these |
+
+`nrtqclib_test` names the test behind most of nrtqclib's one-sided levels,
+and `profile_tags` lists every issue found (merged passes, upcast, density
+falls, coarse values, sparse levels, repeated pressures or levels, a
+Sea-Bird bad value, a linked profile), not only the one that won.
+
+The thresholds are our own, set by plotting twelve profiles per class,
+side and product, and against the 234 profiles labelled by eye
+(`config/profile_labels.tsv`, [Density inversion reasons](#density-inversion-reasons)).
+The branch and pressure density measures are ctddump's (0.42 on), read with
+thresholds of our own: branches at least 0.02 apart, roughness at most 0.1
+of that, switching at least 0.35 (ctddump marks from 0.45); pressures at
+least 1.4 times the platform's density, irregular at least 0.35 (ctddump
+marks from 0.5). Ours need both signs together where ctddump needs one:
+LCLJ:1145's salinity switches between two branches at 0.41, and its
+pressures are irregular at 0.42, so ctddump leaves it a downcast. The flags flip on a profile of at least 20
+values of which nrtqclib alone flags 20%, changing between at least 30% of
+consecutive levels.
+
+The measures are taken in one pass in the build, with the density inversion
+reasons'; the analyses read them from the published profiles.
+`classes` holds each class's share of the side's one-sided levels,
+`classes_platforms` the platforms behind it, `classes_tags` the issues found
+together, and `classes_validation` the classes of the labelled profiles.
+Thresholds, names and the classes in words are in `meta.json` as
+`rules.classes`. The page "Why the flags differ" (`analyses-classes.qmd`)
+shows the rules, `classes_shares` (`classes.R`: each class's share of a
+side's one-sided levels per product, as a heat table rather than stacked
+bars, since sixteen classes matter on one side or the other), and the four
+tables; the dashboard names a profile's classes in its facts and lists the
+profiles of one class.
+
+On the ctddump 0.43.1 batch the classes explain all but 2.1% of the
+7.3 million levels nrtqclib alone flags, and all but 5.7% of the 6.9
+million the producer alone flags. Unexplained, per product:
+
+| Side | ar_ar | ar_gl | cora_ar | bo_bo | cora_bo | mo_mo | mo_gl | cora_mo |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| nrtqclib alone | 2.7% | 4.7% | 6.0% | 1.8% | 1.4% | 12.2% | 0.8% | 0.8% |
+| producer alone | 1.3% | 13.0% | 2.5% | 13.4% | 7.7% | 50.2% | 23.1% | 20.3% |
+
+nrtqclib's side is mostly upcasts (33% of its one-sided levels, nearly all
+in the Mediterranean global and CORA products, where ctddump keeps the
+upcasts its pressure increasing test fails along), merged passes (19%),
+failures within the products' own margin (12%), the temperature carried
+over to salinity on TOP-9 and TOP-17 (11%, `other_variable`) and density
+inversions in steep gradients (6%, a quarter of the Baltic and
+Mediterranean NRT levels). The producer's side is mostly whole profiles it
+flags (54%) and profiles whose density falls with depth (29%, most of them
+58S2 in the Arctic CORA). What stays unexplained on the producer's side is
+largest in the Mediterranean NRT product, where it flags levels no test of
+nrtqclib's comes near.
+
+A label is matched on its dataset, platform, time and file name, since
+profile numbers change between ctddump runs; six labels match several
+published profiles, where ctddump now splits the record, so
+`classes_validation` counts profiles. Of the published ones, 19 of the 20
+labelled merges and 6 of the 10 likely merges are `merged_passes`; 25 of
+the 36 labelled stored to 0.1 are `coarse_resolution` (6 are taken as
+merged); 5 of the 7 sparse ones are `sparse_levels`, and all the upside
+down ones `density_falls` (5) and broken ones `broken_values` (6). Of the
+92 single casts labelled inversions at sharp gradients, 42 are
+`at_gradient`, 29 `near_threshold` and 3 `unexplained`.
+
 ### Density inversion reasons
 
 nrtqclib's density inversion check flags both levels of every pair whose
@@ -530,8 +667,8 @@ rule that holds:
 
 | `inversion_reason` | Rule |
 |---|---|
-| `broken_values` | the platform or profile is named in the configuration (`inversions.platforms`, `inversions.profiles` per dataset) after looking at it |
-| `density_falls` | the mean sigma-0 of the first five levels with one is more than 0.05 kg/m³ above that of the last five: upside down (58S2) or broken values |
+| `broken_values` | the platform or profile is named in the configuration (`classes.platforms`, `classes.profiles` per dataset) after looking at it |
+| `density_falls` | the mean sigma-0 of the first five levels with one is more than 0.05 kg/m³ above that of the last five, leaving out the levels where either variable is flagged bad by both sides: upside down (58S2) or broken values |
 | `coarse_resolution` | 95% of the temperatures or salinities are on a 0.1 step, and the median inversion is 0.15 kg/m³ or less, about one such step; merges stored to 0.1 invert by more |
 | `sparse_levels` | the median step between consecutive levels is 5 dbar or more |
 | `isolated` | 8 inversions or fewer beyond 0.03 kg/m³, or 12 or fewer with a median of 0.05 kg/m³ or less (the Arctic and Baltic centres' threshold) |
@@ -539,13 +676,21 @@ rule that holds:
 
 Sigma-0 is computed as nrtqclib computes it (aiqclib's `seawater.sigma0`,
 UNESCO 1983 with the potential temperature), and consecutive levels are
-compared in `observation_no` order, as its test compares them. The input is
-read in slices of 2 million rows, carrying a profile cut at a slice's end
-over to the next, so the pass needs about 1 GB whatever the dataset's size.
-The build publishes the reason and `n_inversions` on each profile; the
-analyses count them (`inversions_reasons`, `inversions_review`,
+compared in `observation_no` order, as its test compares them. The measures
+are taken by the profile classes' pass in the build, so the reasons and the
+classes are decided on the same numbers, and the thresholds they share
+(`fall_levels`, `fall_min`, `coarse_min_share`, `coarse_max_inversion`,
+`sparse_spacing`) are set once, in the `classes` section. The build
+publishes the reason, `n_inversions`, `n_good_temp` and
+`n_inversion_flagged` on each profile; the analyses count them from the
+published profiles (`inversions_reasons`, `inversions_review`,
 `inversions_review_profiles`) and print the residual and the number to
 review. Thresholds and names are in `meta.json` as `rules.inversions`.
+
+The density fall now leaves out the levels both sides
+flag, as the classes' rule does: a surface spike both sides flag no longer
+makes a profile's top dense. The numbers below were taken before that
+change.
 
 The rules were set against 234 profiles plotted and labelled by eye in this
 repository's session, on the 0.41 data: candidates from every platform on
@@ -830,6 +975,7 @@ the theme, the palettes and `save_figure()`.
 | `input_flags.R` | `input_flags_shares` |
 | `data_mode.R` | `dm_groups`, `dm_share`, `dm_threshold`, `dm_probable` |
 | `flag_differences.R` | `items_status`, `items_attribution`, `items_combinations`, `items_depth`, `items_shape_original`, `items_shape_nrtqclib`, `items_response` |
+| `classes.R` | `classes_shares` |
 
 Agreement categories take the site's own colours, read from `meta.json`, so
 a figure and the dashboard say the same thing in the same colour. Products

@@ -41,6 +41,23 @@ from typing import Any, Dict, List, Optional, Tuple
 import polars as pl
 import yaml
 
+from nrtqc_diff.build import DATA_FORMAT, INVERSION_COLUMNS
+from nrtqc_diff.classes import (
+    CLASS_COLUMNS,
+    DEEP_DBAR,
+    GRADIENT_THRESHOLDS,
+    MERGED_BY_COLUMN,
+    NRTQCLIB_CLASS_COLUMN,
+    PUBLISHED_COLUMNS,
+    SIDES,
+    SPIKE_THRESHOLDS,
+    TAGS_COLUMN,
+    class_rules,
+    class_tables,
+    label_matches,
+    read_labels,
+    validation_table,
+)
 from nrtqc_diff.config import (
     DEFAULT_BAD_FLAG_VALUES,
     AnalysesSpec,
@@ -82,7 +99,11 @@ from nrtqc_diff.flags import (
     status_predicates,
     usable_flag,
 )
-from nrtqc_diff.inversions import inversion_reasons, inversion_rules, inversion_tables
+from nrtqc_diff.inversions import (
+    PUBLISHED_MEASURES,
+    inversion_rules,
+    inversion_tables,
+)
 from nrtqc_diff.linked import (
     bad_value_table,
     link_profiles,
@@ -125,7 +146,7 @@ from nrtqc_diff.reports import _label_columns as label_columns
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 20
+ANALYSES_FORMAT: int = 21
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -383,6 +404,9 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
             "the analysis tables go and the reports they read."
         )
 
+    # The published profiles first: the classes are read from them rather
+    # than worked out again, so a build of another shape stops the run here.
+    published = published_profiles(config)
     tables: Dict[str, pl.DataFrame] = {}
     # The reports first: the duplicate checks scan ctddump's observations,
     # and done here they do not add to what the profiles and items hold.
@@ -414,7 +438,6 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     pass_flags: Dict[str, List[pl.DataFrame]] = {}
 
     land_flags: List[pl.DataFrame] = []
-    reasons: List[pl.DataFrame] = []
     input_flags: List[pl.DataFrame] = []
     probable_obs: List[pl.DataFrame] = []
     item_tables: Dict[str, List[pl.DataFrame]] = {}
@@ -435,9 +458,6 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
         land = mine.filter(pl.col("land")).select(PROFILE_KEYS)
         if land.height:
             land_flags.append(land_flag_table(scan, land, dataset, config))
-        # Read in row slices: a filter ahead of a slice stops polars slicing
-        # at the file.
-        reasons.append(_inversion_reasons(raw, mine, dataset, config, verbose))
         if passes.height:
             if verbose:
                 print(f"[nrtqc-diff] {dataset.id}: counting flags by pass mark")
@@ -473,9 +493,7 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
                 if table.height:
                     item_tables.setdefault(name, []).append(table)
 
-    tables.update(
-        inversion_tables(pl.concat(reasons, how="diagonal_relaxed"), _dataset_columns())
-    )
+    tables.update(_class_tables(published, config, verbose))
     if "inversions_reasons" in tables:
         # The standing check before a release (docs/RELEASING.md): the
         # residual no rule explains, which is where missed merges would be.
@@ -552,40 +570,132 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     return meta
 
 
-def _inversion_reasons(
-    scan: pl.LazyFrame,
-    mine: pl.DataFrame,
-    dataset: DatasetSpec,
-    config: BuildConfig,
-    verbose: bool,
-) -> pl.DataFrame:
+def published_profiles(config: BuildConfig) -> pl.DataFrame:
     """
-    The density inversion reasons of one dataset's profiles at sea that
-    ctddump does not mark as merged passes or an upcast
-    (:func:`~nrtqc_diff.inversions.inversion_reasons`), with the dataset
-    columns; empty without temperature and salinity.
+    The profiles the build published (``profiles.parquet`` in the
+    configuration's data directory), with what the class tables need, for
+    the configured datasets, with their ``label``.
+
+    :raises FileNotFoundError: If there is no build there.
+    :raises ValueError: If the build is of another data format, or lacks a
+                        configured dataset.
     """
-    names = [v.name for v in config.variables]
-    if "temp" not in names or "psal" not in names:
-        return pl.DataFrame()
-    if verbose:
-        print(f"[nrtqc-diff] {dataset.id}: naming density inversion reasons")
-    candidates = mine.filter(
-        ~pl.col("land") & pass_group(pl.col(CAST_PASS_COLUMN)).is_null()
-    ).select(PROFILE_KEYS)
-    reasons = inversion_reasons(
-        scan,
-        candidates,
-        config.variable("temp"),
-        config.inversion_platforms,
-        config.inversion_profiles.get(dataset.id),
+    catalog_path = os.path.join(config.data_dir, "catalog.json")
+    if not os.path.exists(catalog_path):
+        raise FileNotFoundError(
+            f"{catalog_path} does not exist. The analyses read the published "
+            "profiles: run `nrtqc-diff build` with this configuration first."
+        )
+    with open(catalog_path, encoding="utf-8") as handle:
+        catalog = json.load(handle)
+    found = catalog.get("data_format")
+    if found != DATA_FORMAT:
+        raise ValueError(
+            f"{config.data_dir} holds data format "
+            f"{found if found is not None else 'unrecorded'}, and this checkout "
+            f"reads {DATA_FORMAT}: rebuild it with `nrtqc-diff build`."
+        )
+    built = {
+        entry["id"]
+        for region in catalog.get("regions", [])
+        for product in region.get("products", [])
+        for entry in product.get("datasets", [])
+    }
+    missing = [d.id for d in config.datasets if d.id not in built]
+    if missing:
+        raise ValueError(
+            f"The build in {config.data_dir} has no dataset "
+            f"{', '.join(missing)}: rebuild it with this configuration."
+        )
+    path = os.path.join(config.data_dir, "profiles.parquet")
+    names = pl.scan_parquet(path).collect_schema().names()
+    wanted = (
+        ["dataset_id", "profile_id", "platform_code", "profile_no"]
+        + ["profile_timestamp", "filename"]
+        + PUBLISHED_COLUMNS
+        + INVERSION_COLUMNS
+        + [
+            f"{v.name}_n_{status}"
+            for v in config.variables
+            for status in SIDES.values()
+        ]
     )
-    return reasons.with_columns(
-        pl.lit(dataset.id).alias("dataset_id"),
-        pl.lit(dataset.region).alias("region"),
-        pl.lit(dataset.product).alias("product"),
-        pl.lit(dataset.label).alias("label"),
+    labels = {d.id: d.label for d in config.datasets}
+    return (
+        pl.scan_parquet(path)
+        .select([name for name in wanted if name in names])
+        .filter(pl.col("dataset_id").is_in(list(labels)))
+        .with_columns(
+            pl.col("dataset_id")
+            .replace_strict(labels, return_dtype=pl.Utf8)
+            .alias("label")
+        )
+        .collect()
     )
+
+
+def _class_tables(
+    published: pl.DataFrame, config: BuildConfig, verbose: bool
+) -> Dict[str, pl.DataFrame]:
+    """
+    The tables of the profile classes (:func:`~nrtqc_diff.classes.class_tables`),
+    of their check against the labelled profiles when the configuration
+    names them, and of the density inversion reasons
+    (:func:`~nrtqc_diff.inversions.inversion_tables`), all from the
+    published profiles.
+    """
+    regions = {d.id: (d.region, d.product) for d in config.datasets}
+    frame = published.with_columns(
+        pl.col("dataset_id")
+        .replace_strict({k: v[0] for k, v in regions.items()}, return_dtype=pl.Utf8)
+        .alias("region"),
+        pl.col("dataset_id")
+        .replace_strict({k: v[1] for k, v in regions.items()}, return_dtype=pl.Utf8)
+        .alias("product"),
+    )
+    variables = [v.name for v in config.variables]
+    tables: Dict[str, pl.DataFrame] = {}
+    if all(column in frame.columns for column in PUBLISHED_COLUMNS):
+        tables.update(class_tables(frame, _dataset_columns(), variables))
+    if (
+        config.classes.labels
+        and "classes" in tables
+        and {"profile_timestamp", "filename"} <= set(frame.columns)
+    ):
+        matches = label_matches(read_labels(config.classes.labels), frame)
+        tables["classes_labelled"] = matches
+        tables["classes_validation"] = validation_table(matches)
+    if "classes" in tables and verbose:
+        unexplained = (
+            tables["classes"]
+            .group_by("dataset_id", "side")
+            .agg(
+                pl.col("n_levels")
+                .filter(pl.col("class") == "unexplained")
+                .sum()
+                .alias("unexplained"),
+                pl.col("n_levels").sum().alias("all"),
+            )
+            .sort("side", "dataset_id")
+        )
+        for side in CLASS_COLUMNS:
+            shares = ", ".join(
+                f"{r['dataset_id']} {100 * r['unexplained'] / r['all']:.1f}%"
+                for r in unexplained.filter(pl.col("side") == side).iter_rows(
+                    named=True
+                )
+                if r["all"]
+            )
+            print(f"[nrtqc-diff] {side} alone, unexplained levels: {shares}")
+    if all(column in frame.columns for column in INVERSION_COLUMNS):
+        tables.update(
+            inversion_tables(
+                frame.rename({v: k for k, v in PUBLISHED_MEASURES.items()}),
+                _dataset_columns(),
+                [NRTQCLIB_CLASS_COLUMN, MERGED_BY_COLUMN, TAGS_COLUMN],
+            )
+        )
+    return tables
 
 
 def _linked_tables(
@@ -2447,9 +2557,9 @@ def shape_table(
 #: (shallow, deep). They follow the batch's ``nrt_qc_config.yaml``; a
 #: variable not listed is left out of the tests that need its thresholds.
 RESPONSE_GLOBAL_RANGE: Dict[str, tuple] = {"temp": (-2.5, 40.0), "psal": (2.0, 41.0)}
-RESPONSE_SPIKE: Dict[str, tuple] = {"temp": (6.0, 2.0), "psal": (0.9, 0.3)}
-RESPONSE_GRADIENT: Dict[str, tuple] = {"temp": (9.0, 3.0), "psal": (1.5, 0.5)}
-RESPONSE_DEEP_DBAR: float = 500.0
+RESPONSE_SPIKE: Dict[str, tuple] = SPIKE_THRESHOLDS
+RESPONSE_GRADIENT: Dict[str, tuple] = GRADIENT_THRESHOLDS
+RESPONSE_DEEP_DBAR: float = DEEP_DBAR
 
 #: nrtqclib's digit rollover thresholds in the ``test_nrt`` batch: the
 #: largest jump between a level and the one recorded before it. The
@@ -4863,9 +4973,8 @@ def _write(
                 ),
             },
             "passes": pass_rules(),
-            "inversions": inversion_rules(
-                config.inversion_platforms, config.inversion_profiles
-            ),
+            "inversions": inversion_rules(config.classes),
+            "classes": class_rules(config.classes),
             "duplicates": duplicate_rules(),
             "linked": linked_rules(),
             "set_aside": SET_ASIDE_ITEMS,
