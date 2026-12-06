@@ -189,8 +189,8 @@ the first rule that holds: `broken_values` (named in the configuration),
 `pressure_problem`, `repeated_levels`, `whole_profile`,
 `surface_or_bottom`, `isolated` or `unexplained` on both sides;
 `regional_range`, `out_of_range`, `coarse_resolution`, `sparse_levels`,
-`near_threshold` and `at_gradient` on nrtqclib's only; `probably_bad` and
-`below_threshold` on the producer's only. `nrtqclib_test` names the test
+`near_threshold` and `at_gradient` on nrtqclib's only; `small_inversions`,
+`probably_bad` and `below_threshold` on the producer's only. `nrtqclib_test` names the test
 behind most of nrtqclib's one-sided levels, `merged_by` what shows merged
 passes (`ctddump`, `branches`, `dense`, `flags`, `+` joined) on a profile
 taken as merged, and `profile_tags` every issue found on the profile, not

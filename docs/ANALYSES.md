@@ -580,6 +580,7 @@ least half of them (`most`).
 | `coarse_resolution` | nrtqclib | 95% of the temperatures or salinities are on a 0.1 step, the median inversion is at most 0.15 kg/m³, and the density inversion, spike or gradient test is behind the levels |
 | `sparse_levels` | nrtqclib | the median step between levels is 5 dbar or more, with the same tests behind them |
 | `surface_or_bottom` | both | every one-sided level is above, or below, the levels the side calls good |
+| `small_inversions` | producer | most one-sided levels sit on a density inversion of at least 0.0045 kg/m³ per dbar to the level above or below, and at most 5% of the levels both sides call good do: the producer flags every inversion from about 0.005 kg/m³ per dbar, mostly too small for nrtqclib's 0.03 kg/m³ between levels |
 | `probably_bad` | producer | every one-sided level is flagged 3 |
 | `near_threshold` | nrtqclib | most one-sided levels fail within the products' own margin: a density inversion up to 0.05 kg/m³, a spike or gradient up to twice nrtqclib's threshold |
 | `at_gradient` | nrtqclib | its density inversion test is behind most one-sided levels, and most sit where temperature changes by 0.1 °C per dbar or more, or salinity by 0.05, from three levels above to three below |
@@ -591,6 +592,24 @@ least half of them (`most`).
 and `profile_tags` lists every issue found (merged passes, upcast, density
 falls, coarse values, sparse levels, repeated pressures or levels, a
 Sea-Bird bad value, a linked profile), not only the one that won.
+
+`small_inversions` comes from the producers' flags themselves. In
+DBFP:6072 (Arctic NRT global, 1995, 3,010 levels 1 dbar apart) the producer
+alone flags 1,035 levels, temperature and salinity together; every one is
+a level of a pair whose density falls with depth by more than about
+0.0045 kg/m³, every level it leaves is not, and the largest inversion is
+0.026 kg/m³, under nrtqclib's 0.03. Over the producer-only profiles of all
+products, about 2,200 split the same way, and measured per dbar the split
+stays between 0.0047 and 0.0050 kg/m³ whether the levels are 0.7, 1, 2 or
+4 dbar apart: a test of about 0.005 kg/m³ per dbar on both levels of an
+inversion, ten times under the 0.05 kg/m³ per dbar the Arctic and Baltic
+centres give ([`REGIONAL_QC.md`](REGIONAL_QC.md#density-inversion-in-detail)).
+It shows mostly on ship CTDs in the global NRT products and CORA (GACA,
+SHIP, FNCM, IKOD, EXIC0013, 61858C, DBFP, NIGD), often flagged 3 in the
+Mediterranean, which is why the rule comes before `probably_bad`. The
+second condition keeps out noisy profiles where the producer flags only
+some of many such inversions. The measure is nrtqc-diff's sigma-0, the same
+as nrtqclib's, over the gap between the two levels.
 
 The thresholds are our own, set by plotting twelve profiles per class,
 side and product, and against the 234 profiles labelled by eye
@@ -614,7 +633,7 @@ Thresholds, names and the classes in words are in `meta.json` as
 `rules.classes`. The page "Why the flags differ" (`analyses-classes.qmd`)
 shows the rules, `classes_shares` (`classes.R`: each class's share of a
 side's one-sided levels per product, as a heat table rather than stacked
-bars, since sixteen classes matter on one side or the other), and the four
+bars, since so many classes matter on one side or the other), and the four
 tables; the dashboard names a profile's classes in its facts and lists the
 profiles of one class.
 

@@ -254,6 +254,13 @@ class ClassRules:
     :ivar below_min: A level only the producer flags is within reach of
                      nrtqclib's spike or gradient test from this share of
                      its threshold.
+    :ivar small_min: A level only the producer flags sits on a small density
+                     inversion where the potential density falls by at
+                     least this much, in kg/m³ per dbar, to the level above
+                     or below ...
+    :ivar small_good_max: ... and the producer's flags pick those levels
+                          out where at most this share of the levels both
+                          sides call good sits on one.
     :ivar fall_levels: The levels at each end of a profile whose mean
                        density is compared.
     :ivar fall_min: How much denser, in kg/m³, the top must be than the
@@ -291,6 +298,8 @@ class ClassRules:
     isolated_max: int = 8
     near_max: float = 2.0
     below_min: float = 0.5
+    small_min: float = 0.0045
+    small_good_max: float = 0.05
     fall_levels: int = 5
     fall_min: float = 0.05
     sparse_spacing: float = 5.0

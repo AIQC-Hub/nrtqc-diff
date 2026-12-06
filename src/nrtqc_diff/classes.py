@@ -46,6 +46,12 @@ The classes, in the order the rules apply (the first that holds wins;
                        tests behind them
 ``surface_or_bottom``  every one-sided level is above, or below, the
                        levels the side calls good
+``small_inversions``   producer only: most one-sided levels sit on a density
+                       inversion of at least ``small_min`` kg/m³ per dbar,
+                       mostly too small for nrtqclib's, and at most
+                       ``small_good_max`` of the levels both sides call
+                       good do: the producer flags every inversion from
+                       about 0.005 kg/m³ per dbar
 ``probably_bad``       producer only: every one-sided level is flagged 3
 ``near_threshold``     nrtqclib only: most one-sided levels fail within
                        the products' own margin (a density inversion up to
@@ -80,6 +86,7 @@ import polars as pl
 from nrtqc_diff.config import ClassesSpec, ClassRules, VariableSpec
 from nrtqc_diff.flags import (
     AGREE_BAD,
+    AGREE_GOOD,
     FLAG_GOOD,
     NRTQCLIB_ONLY,
     ORIGINAL_ONLY,
@@ -188,6 +195,7 @@ CLASSES: Dict[str, str] = {
     "coarse_resolution": "values stored to 0.1",
     "sparse_levels": "levels 5 dbar or more apart",
     "surface_or_bottom": "only above or below the levels called good",
+    "small_inversions": "density inversions too small for nrtqclib's test",
     "probably_bad": "flagged probably bad (3)",
     "near_threshold": "failing within the products' own margin",
     "at_gradient": "density inversions where the water changes steeply",
@@ -210,6 +218,7 @@ CLASS_NAMES: Dict[str, str] = {
     "coarse_resolution": "Stored to 0.1",
     "sparse_levels": "Sparse levels",
     "surface_or_bottom": "Surface or bottom",
+    "small_inversions": "Small inversions",
     "probably_bad": "Probably bad",
     "near_threshold": "Near the threshold",
     "at_gradient": "At a steep gradient",
@@ -224,6 +233,7 @@ ONE_SIDE: Dict[str, str] = {
     "sparse_levels": "nrtqclib",
     "near_threshold": "nrtqclib",
     "at_gradient": "nrtqclib",
+    "small_inversions": "original",
     "probably_bad": "original",
     "below_threshold": "original",
 }
@@ -366,13 +376,17 @@ def profile_measures(
       changes steeply (``rules.steep_temp``, ``rules.steep_psal``);
     - ``original_{v}_flag3``: those flagged :data:`PROBABLY_BAD_FLAG`;
     - ``nrtqclib_{v}_near``, ``original_{v}_below``: see the module;
+    - ``original_{v}_small``: the producer's, on a density inversion of at
+      least ``rules.small_min`` kg/m³ per dbar to the level above or below;
     - ``{v}_n_values``, ``{v}_flip_rate`` (how often nrtqclib's flag of
       ``v`` changes between consecutive levels), ``{v}_lag_ratio`` (the
       median change over two levels against that over one: about 2 on a
       smooth profile, 1 on noise, under 1 on two interleaved tracks);
 
     and ``test_{t}``: nrtqclib's one-sided levels its test ``t`` flags, over
-    the variables. Then ctddump's measures (:data:`CTDDUMP_MEASURES`), the
+    the variables; ``n_agree_good``, the levels both sides call good for
+    every variable, and ``n_agree_good_small``, those of them on such an
+    inversion. Then ctddump's measures (:data:`CTDDUMP_MEASURES`), the
     time and position flagged by the input, ``n_bad_value``, ``is_dup``,
     and with temperature and salinity, the density inversion measures of
     :func:`nrtqc_diff.inversions.profile_measures` over the same levels;
@@ -416,6 +430,19 @@ def profile_measures(
                 pl.when(pl.col("_sp"))
                 .then(pl.col("pres") - pl.col("pres").shift(1))
                 .alias("_step"),
+                pl.when(pl.col("_sn"))
+                .then(pl.col("pres").shift(-1) - pl.col("pres"))
+                .alias("_step_dn"),
+            )
+            .with_columns(
+                pl.max_horizontal(
+                    pl.when(pl.col("_step") > 0).then(
+                        pl.col("_inv_up") / pl.col("_step")
+                    ),
+                    pl.when(pl.col("_step_dn") > 0).then(
+                        pl.col("_inv_dn") / pl.col("_step_dn")
+                    ),
+                ).alias("_inv_dbar")
             )
         )
 
@@ -431,8 +458,23 @@ def profile_measures(
         if density
         else pl.lit(False)
     )
-    level: List[pl.Expr] = []
-    aggs: List[pl.Expr] = [pl.len().cast(pl.Int32).alias("n_obs")]
+    small = (
+        (pl.col("_inv_dbar") >= rules.small_min).fill_null(False)
+        if density
+        else pl.lit(False)
+    )
+    agree_good = pl.all_horizontal(
+        [status_predicates(v)[AGREE_GOOD] for v in variables]
+    )
+    level: List[pl.Expr] = [
+        agree_good.alias("_agree_good"),
+        (agree_good & small).alias("_agree_good_small"),
+    ]
+    aggs: List[pl.Expr] = [
+        pl.len().cast(pl.Int32).alias("n_obs"),
+        pl.col("_agree_good").sum().cast(pl.Int32).alias("n_agree_good"),
+        pl.col("_agree_good_small").sum().cast(pl.Int32).alias("n_agree_good_small"),
+    ]
     tests: Dict[str, List[str]] = {t: [] for t in TESTS}
     for variable in variables:
         v = variable.name
@@ -495,6 +537,7 @@ def profile_measures(
             (one_n & near).alias(f"_nrtqclib_{v}_near"),
             (one_n & steep).alias(f"_nrtqclib_{v}_steep"),
             (one_o & below).alias(f"_original_{v}_below"),
+            (one_o & small).alias(f"_original_{v}_small"),
             (
                 one_o & (original_flag(variable) == PROBABLY_BAD_FLAG).fill_null(False)
             ).alias(f"_original_{v}_flag3"),
@@ -526,6 +569,10 @@ def profile_measures(
             .sum()
             .cast(pl.Int32)
             .alias(f"original_{v}_below"),
+            pl.col(f"_original_{v}_small")
+            .sum()
+            .cast(pl.Int32)
+            .alias(f"original_{v}_small"),
             pl.col(f"_original_{v}_flag3")
             .sum()
             .cast(pl.Int32)
@@ -791,6 +838,15 @@ def side_class(
     else:
         checks += [
             ("surface_or_bottom", total("edge") == n),
+            (
+                "small_inversions",
+                (total("small") >= most * n)
+                & (pl.col("n_agree_good") > 0)
+                & (
+                    pl.col("n_agree_good_small")
+                    <= rules.small_good_max * pl.col("n_agree_good")
+                ),
+            ),
             ("probably_bad", total("flag3") == n),
             ("below_threshold", total("below") >= most * n),
         ]
@@ -856,6 +912,8 @@ def classify(
     rules = rules or ClassRules()
     for name, dtype in (
         ("n_good", pl.Int32),
+        ("n_agree_good", pl.Int32),
+        ("n_agree_good_small", pl.Int32),
         ("n_flagged", pl.Int32),
         (COUNT_COLUMN, pl.Int32),
         ("density_fall", pl.Float64),
@@ -878,6 +936,10 @@ def classify(
         if f"nrtqclib_{v}_n" not in measures.columns:
             measures = measures.with_columns(
                 pl.lit(None, dtype=pl.Int32).alias(f"nrtqclib_{v}_n")
+            )
+        if f"original_{v}_small" not in measures.columns:
+            measures = measures.with_columns(
+                pl.lit(0, dtype=pl.Int32).alias(f"original_{v}_small")
             )
     repeats = {
         "_rep_pres": _sum([f"{s}_{v}_rep_pres" for s in SIDES for v in variables]),
