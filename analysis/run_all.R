@@ -8,7 +8,7 @@
 #   Rscript -e 'source("analysis/R/depth.R")'
 
 scripts <- c("conversion", "upcasts", "passes", "depth", "input_flags",
-             "data_mode", "flag_differences")
+             "data_mode", "flag_differences", "classes")
 for (name in scripts) {
   source(file.path("analysis", "R", paste0(name, ".R")), local = new.env())
 }

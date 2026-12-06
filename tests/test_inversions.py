@@ -1,13 +1,19 @@
-"""The density inversion reasons: sigma-0, the measures, the rules, the tables."""
+"""The density inversion reasons: sigma-0, the measures, the rules, the tables.
+
+The measures are taken by the profile classes' pass, which gives the reason
+too (:func:`nrtqc_diff.classes.classify`).
+"""
 
 import polars as pl
 import pytest
 from test_config import write_config
 
 from nrtqc_diff.build import build_site_data
+from nrtqc_diff.classes import profile_classes
 from nrtqc_diff.config import (
     INVERSION_PLATFORM_REASONS,
     BuildConfig,
+    ClassesSpec,
     DataModeSpec,
     DatasetSpec,
     VariableSpec,
@@ -17,7 +23,6 @@ from nrtqc_diff.inversions import (
     INVERSION_REASONS,
     PLATFORM_REASONS,
     in_residual,
-    inversion_reasons,
     inversion_tables,
     with_sigma0,
 )
@@ -95,14 +100,25 @@ def _frame():
     return pl.DataFrame(rows)
 
 
+def _measured(frame, keys=None, platforms=None, profiles=None, chunk_rows=1_000_000):
+    """The classes' pass over ``frame``: the profiles given a reason."""
+    if keys is None:
+        keys = frame.select("platform_code", "profile_no").unique()
+    found = profile_classes(
+        frame.lazy(), keys, [TEMP], platforms, profiles, chunk_rows=chunk_rows
+    )
+    if not found.height:
+        return found
+    return found.filter(pl.col("inversion_reason").is_not_null())
+
+
 def _reasons(frame, chunk_rows=1_000_000, candidates=None):
     keys = frame.select("platform_code", "profile_no").unique()
     if candidates is not None:
         keys = keys.filter(pl.col("platform_code").is_in(candidates))
-    found = inversion_reasons(
-        frame.lazy(),
+    found = _measured(
+        frame,
         keys,
-        TEMP,
         {"NAMED": "broken_values"},
         {"P:7": "broken_values"},
         chunk_rows=chunk_rows,
@@ -167,11 +183,7 @@ def test_an_input_without_the_density_flags_gets_no_reasons():
 
 
 def test_the_residual_and_the_tables():
-    frame = _frame()
-    keys = frame.select("platform_code", "profile_no").unique()
-    found = inversion_reasons(frame.lazy(), keys, TEMP).with_columns(
-        pl.lit("x").alias("dataset_id")
-    )
+    found = _measured(_frame()).with_columns(pl.lit("x").alias("dataset_id"))
     measures = {r["platform_code"]: r for r in found.iter_rows(named=True)}
     # 30 levels, every one but none on the isolated profile flagged.
     assert (measures["A"]["n_good"], measures["A"]["n_flagged"]) == (30, 30)
@@ -223,9 +235,9 @@ def test_named_platforms_and_profiles_are_read(tmp_path):
             )
         )
     )
-    assert config.inversion_platforms == {"58S2": "broken_values"}
-    assert config.inversion_profiles == {"one": {"TOP-1:3": "broken_values"}}
-    assert read_config(str(write_config(tmp_path))).inversion_platforms == {}
+    assert config.classes.platforms == {"58S2": "broken_values"}
+    assert config.classes.profiles == {"one": {"TOP-1:3": "broken_values"}}
+    assert read_config(str(write_config(tmp_path))).classes.platforms == {}
 
 
 @pytest.mark.parametrize(
@@ -260,7 +272,7 @@ def test_the_build_publishes_the_reasons(tmp_path):
         ],
         data_mode=DataModeSpec(columns=["temp_dm"]),
         datasets=[DatasetSpec("one", "R", "P", "One", str(path))],
-        inversion_profiles={"one": {"P:7": "broken_values"}},
+        classes=ClassesSpec(profiles={"one": {"P:7": "broken_values"}}),
     )
     catalog = build_site_data(config)
     profiles = pl.read_parquet(tmp_path / "out" / "profiles.parquet")
@@ -270,6 +282,8 @@ def test_the_build_publishes_the_reasons(tmp_path):
     # Flagged, but only where the input agrees: kept, with no reason.
     assert reasons["F:1"] is None
     assert profiles.schema["n_inversions"] == pl.Int32
+    counts = profiles.filter(pl.col("profile_id") == "A:1").row(0, named=True)
+    assert (counts["n_good_temp"], counts["n_inversion_flagged"]) == (30, 30)
     assert catalog["inversions"]["reasons"] == INVERSION_REASONS
 
 

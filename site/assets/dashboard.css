@@ -740,6 +740,20 @@
   flex: 0 0 auto;
 }
 
+/* The class filter keeps the height it asks for, as the group choice does:
+   the list under it takes what is left. */
+.sidebar .cell-output-display:has(.nq-class-filter) {
+  flex: 0 0 auto;
+}
+
+.nq-class-select {
+  border: 1px solid var(--nq-border);
+  border-radius: 3px;
+  font-size: 0.82rem;
+  padding: 0.22rem 0.4rem;
+  width: 100%;
+}
+
 .nq-mode-note {
   color: var(--nq-muted);
   font-size: 0.8rem;
@@ -793,4 +807,14 @@
 
 .nq-claims .nq-table td.nq-wrap {
   min-width: 11rem;
+}
+
+/* A table read whole, as on Why the flags differ: every row shown, and the
+   wrapped columns narrow enough for two or three side by side. */
+.nq-full .nq-table-wrap {
+  max-height: none;
+}
+
+.nq-full .nq-table td.nq-wrap {
+  min-width: 14rem;
 }

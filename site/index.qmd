@@ -78,6 +78,17 @@ app.setTreeMode(viewof selection, data_mode.key)
 ```
 
 ```{ojs}
+//| title: Why they differ
+
+// Narrows the profile list to one class: why nrtqclib alone, or the
+// original alone, flags levels of a profile, by nrtqc-diff's rules. Its own
+// cell rather than part of the list, so the choice holds when the product
+// or the group changes. The tree's counts ignore it: they count the
+// product's profiles, and the list says how many of them are in the class.
+viewof profile_class = app.classFilterView(app.classOptions(catalog))
+```
+
+```{ojs}
 //| title: Profiles
 
 // The whole drill-down lives in this sidebar: region, then product, then
@@ -105,11 +116,17 @@ viewof profile_row = app.profileListView({
   rowKey: "profile_id",
   sortKey: "n_disagree",
   searchLabel: "Profile or platform",
-  empty: "No profile of this product matches, in this data mode.",
+  empty: profile_class?.key
+    ? "No profile of this product matches, in this data mode and class."
+    : "No profile of this product matches, in this data mode.",
   fetchRows: (request) =>
-    app.profileSummary(selection.datasets, { ...request, mode: data_mode.key }),
+    app.profileSummary(selection.datasets, {
+      ...request,
+      mode: data_mode.key,
+      classFilter: profile_class
+    }),
   countRows: (search) =>
-    app.profileCount(selection.datasets, search, null, data_mode.key)
+    app.profileCount(selection.datasets, search, null, data_mode.key, profile_class)
 })
 ```
 
@@ -192,7 +209,8 @@ profile_fetch = profile_row
       mixedTests: catalog.data_mode?.mixed_tests,
       passReasons: catalog.data_mode?.pass_reasons,
       inversionReasons: catalog.inversions?.reasons,
-      dupReasons: catalog.links?.reasons
+      dupReasons: catalog.links?.reasons,
+      classes: catalog.classes
     })
   );
   // The colour key rides at the top of this panel, above the markers it
@@ -361,7 +379,8 @@ profile_fetch = profile_row
       mixedTests: catalog.data_mode?.mixed_tests,
       passReasons: catalog.data_mode?.pass_reasons,
       inversionReasons: catalog.inversions?.reasons,
-      dupReasons: catalog.links?.reasons
+      dupReasons: catalog.links?.reasons,
+      classes: catalog.classes
     })
   );
   const row = document.createElement("div");
@@ -521,7 +540,8 @@ profile_fetch = profile_row
       mixedTests: catalog.data_mode?.mixed_tests,
       passReasons: catalog.data_mode?.pass_reasons,
       inversionReasons: catalog.inversions?.reasons,
-      dupReasons: catalog.links?.reasons
+      dupReasons: catalog.links?.reasons,
+      classes: catalog.classes
     })
   );
   // Which order the line follows, said every time, because it decides what

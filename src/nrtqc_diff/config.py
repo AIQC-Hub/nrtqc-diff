@@ -228,9 +228,106 @@ class AnalysesSpec:
     )
 
 
-#: The reasons a platform can be named with under ``inversions.platforms``;
-#: :data:`nrtqc_diff.inversions.PLATFORM_REASONS` gives them in words.
+#: The reasons a platform or profile can be named with under
+#: ``classes.platforms`` and ``classes.profiles`` (or the older
+#: ``inversions`` section); :data:`nrtqc_diff.inversions.PLATFORM_REASONS`
+#: gives them in words.
 INVERSION_PLATFORM_REASONS: List[str] = ["broken_values"]
+
+
+@dataclass(frozen=True)
+class ClassRules:
+    """
+    The thresholds of the profile classes (:mod:`nrtqc_diff.classes`) and of
+    the density inversion reasons decided from the same measures
+    (:mod:`nrtqc_diff.inversions`), each settable under
+    ``classes.thresholds``. The defaults were set against the profiles
+    labelled by eye (``config/profile_labels.tsv``). nrtqclib's own
+    thresholds are not here: they are facts of the batch, not choices.
+
+    :ivar most: The share of a side's one-sided levels a reason must cover
+                to explain them.
+    :ivar isolated_max: At most this many one-sided levels per variable are
+                        isolated.
+    :ivar near_max: A spike or gradient fails near nrtqclib's threshold up to
+                    this multiple of it.
+    :ivar below_min: A level only the producer flags is within reach of
+                     nrtqclib's spike or gradient test from this share of
+                     its threshold.
+    :ivar fall_levels: The levels at each end of a profile whose mean
+                       density is compared.
+    :ivar fall_min: How much denser, in kg/m³, the top must be than the
+                    bottom for the density to fall with depth.
+    :ivar sparse_spacing: The median level spacing, in dbar, from which
+                          levels are sparse.
+    :ivar coarse_min_share: The share of a variable's values on a 0.1 step
+                            that makes it coarse.
+    :ivar coarse_max_inversion: The largest median inversion, in kg/m³,
+                                still taken as one coarse step.
+    :ivar steep_temp: A level sits in a steep gradient where temperature
+                      changes by at least this much per dbar across it, from
+                      ``steep_levels`` levels above to as many below ...
+    :ivar steep_psal: ... or salinity by at least this much.
+    :ivar steep_levels: See ``steep_temp``.
+    :ivar branch_min_sep: Two branches, by ctddump's measures: at least this
+                          far apart (in the variable's unit) ...
+    :ivar branch_max_ratio: ... with roughness at most this share of the
+                            separation ...
+    :ivar branch_min_switch: ... and switching between them at least this
+                             often.
+    :ivar dense_min_ratio: Dense, irregular pressures, by ctddump's
+                           measures: at least this many times the platform's
+                           density ...
+    :ivar dense_min_irregularity: ... on steps at least this irregular.
+    :ivar flip_min_levels: nrtqclib's flags flip from level to level on a
+                           profile with at least this many values ...
+    :ivar flip_min_share: ... of which nrtqclib alone flags at least this
+                          share ...
+    :ivar flip_min_rate: ... whose flag changes between at least this share
+                         of consecutive levels.
+    """
+
+    most: float = 0.5
+    isolated_max: int = 8
+    near_max: float = 2.0
+    below_min: float = 0.5
+    fall_levels: int = 5
+    fall_min: float = 0.05
+    sparse_spacing: float = 5.0
+    coarse_min_share: float = 0.95
+    coarse_max_inversion: float = 0.15
+    steep_temp: float = 0.1
+    steep_psal: float = 0.05
+    steep_levels: int = 3
+    branch_min_sep: float = 0.02
+    branch_max_ratio: float = 0.1
+    branch_min_switch: float = 0.35
+    dense_min_ratio: float = 1.4
+    dense_min_irregularity: float = 0.35
+    flip_min_levels: int = 20
+    flip_min_share: float = 0.2
+    flip_min_rate: float = 0.3
+
+
+@dataclass(frozen=True)
+class ClassesSpec:
+    """
+    The ``classes`` section: what the profile classes need besides the data.
+
+    :ivar platforms: Platform codes whose values are broken, found by looking
+                     at them, with the reason (one of
+                     :data:`INVERSION_PLATFORM_REASONS`).
+    :ivar profiles: The same for single profiles, per dataset id:
+                    ``{dataset: {"platform:profile_no": reason}}``.
+    :ivar labels: The profiles labelled by eye that ``nrtqc-diff analyse``
+                  checks the classes against, or None.
+    :ivar rules: The thresholds.
+    """
+
+    platforms: Dict[str, str] = field(default_factory=dict)
+    profiles: Dict[str, Dict[str, str]] = field(default_factory=dict)
+    labels: Optional[str] = None
+    rules: ClassRules = field(default_factory=ClassRules)
 
 
 #: The keys each kind of ``provenance`` entry may have. A key outside these
@@ -299,13 +396,8 @@ class BuildConfig:
                     has none; only ``nrtqc-diff analyse`` needs it.
     :ivar provenance: The ``provenance`` section, or None. ``nrtqc-diff
                       analyse`` copies it into ``meta.json``.
-    :ivar inversion_platforms: Platform codes whose density inversions are
-                               explained by looking at them, with the reason
-                               (one of :data:`INVERSION_PLATFORM_REASONS`),
-                               from ``inversions.platforms``.
-    :ivar inversion_profiles: The same for single profiles, per dataset id:
-                              ``{dataset: {"platform:profile_no": reason}}``,
-                              from ``inversions.profiles``.
+    :ivar classes: The ``classes`` section, with the platforms and
+                   profiles of the older ``inversions`` section added.
     """
 
     title: str
@@ -316,8 +408,7 @@ class BuildConfig:
     row_group_size: int = DEFAULT_ROW_GROUP_SIZE
     analyses: Optional[AnalysesSpec] = None
     provenance: Optional[ProvenanceSpec] = None
-    inversion_platforms: Dict[str, str] = field(default_factory=dict)
-    inversion_profiles: Dict[str, Dict[str, str]] = field(default_factory=dict)
+    classes: ClassesSpec = field(default_factory=ClassesSpec)
 
     def variable(self, name: str) -> VariableSpec:
         """
@@ -454,19 +545,99 @@ def read_config(file_name: str) -> BuildConfig:
             [d.id for d in datasets],
             sorted({d.region for d in datasets}),
         ),
-        inversion_platforms=_inversion_names(
-            (raw.get("inversions") or {}).get("platforms"), "inversions.platforms"
-        ),
-        inversion_profiles=_inversion_profiles(
-            (raw.get("inversions") or {}).get("profiles"), [d.id for d in datasets]
+        classes=_classes(
+            raw.get("classes"),
+            raw.get("inversions"),
+            base_dir,
+            [d.id for d in datasets],
         ),
     )
 
 
+def _classes(
+    raw: Any, older: Any, base_dir: str, dataset_ids: List[str]
+) -> ClassesSpec:
+    """
+    Read the ``classes`` section, adding the platforms and profiles of the
+    older ``inversions`` section; where both name one, ``classes`` wins.
+
+    :param raw: The ``classes`` section as parsed from YAML, or None.
+    :param older: The ``inversions`` section, or None.
+    :param base_dir: The directory holding the configuration file.
+    :param dataset_ids: The configured dataset ids.
+    :raises ValueError: If a name, a threshold or a key is wrong.
+    """
+    for name, section in (("classes", raw), ("inversions", older)):
+        if section is not None and not isinstance(section, dict):
+            raise ValueError(f"The '{name}' section must be a mapping.")
+    raw = raw or {}
+    older = older or {}
+    unknown = sorted(set(raw) - {"platforms", "profiles", "labels", "thresholds"})
+    if unknown:
+        raise ValueError(
+            f"The 'classes' section has unknown keys: {', '.join(unknown)}."
+        )
+    platforms = _inversion_names(older.get("platforms"), "inversions.platforms")
+    platforms.update(_inversion_names(raw.get("platforms"), "classes.platforms"))
+    profiles = _inversion_profiles(
+        older.get("profiles"), dataset_ids, "inversions.profiles"
+    )
+    for dataset, names in _inversion_profiles(
+        raw.get("profiles"), dataset_ids, "classes.profiles"
+    ).items():
+        profiles.setdefault(dataset, {}).update(names)
+    labels = raw.get("labels")
+    return ClassesSpec(
+        platforms=platforms,
+        profiles=profiles,
+        labels=None if labels is None else _resolve(str(labels), base_dir),
+        rules=_class_rules(raw.get("thresholds")),
+    )
+
+
+def _class_rules(raw: Any) -> ClassRules:
+    """
+    Read ``classes.thresholds``: any field of :class:`ClassRules`, the rest
+    left at their defaults.
+
+    :raises ValueError: If a key is unknown, or a value is not a number,
+                        negative, or a fraction where a count is wanted.
+    """
+    if raw is None:
+        return ClassRules()
+    if not isinstance(raw, dict):
+        raise ValueError("classes.thresholds must be a mapping.")
+    defaults = ClassRules()
+    known = set(ClassRules.__dataclass_fields__)
+    unknown = sorted(set(raw) - known)
+    if unknown:
+        raise ValueError(
+            f"classes.thresholds has unknown keys: {', '.join(unknown)}; "
+            f"they are {', '.join(sorted(known))}."
+        )
+    values: Dict[str, Any] = {}
+    for key, value in raw.items():
+        where = f"classes.thresholds.{key}"
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{where} must be a number.")
+        if value < 0:
+            raise ValueError(f"{where} must not be negative.")
+        if isinstance(getattr(defaults, key), int):
+            if value != int(value) or value < 1:
+                raise ValueError(
+                    f"{where} must be a whole number of levels, 1 or more."
+                )
+            value = int(value)
+        else:
+            value = float(value)
+        values[key] = value
+    return ClassRules(**values)
+
+
 def _inversion_names(raw: Any, where: str) -> Dict[str, str]:
     """
-    A mapping of platform codes or profile ids to the reason their density
-    inversions are given.
+    A mapping of platform codes or profile ids to the reason they are named
+    with: their values are broken, found by looking at them.
 
     :raises ValueError: If a reason is not one of
                         :data:`INVERSION_PLATFORM_REASONS`.
@@ -485,10 +656,12 @@ def _inversion_names(raw: Any, where: str) -> Dict[str, str]:
     return names
 
 
-def _inversion_profiles(raw: Any, dataset_ids: List[str]) -> Dict[str, Dict[str, str]]:
+def _inversion_profiles(
+    raw: Any, dataset_ids: List[str], section: str
+) -> Dict[str, Dict[str, str]]:
     """
-    The ``inversions.profiles`` section: per dataset id, profile ids
-    (``platform:profile_no``) and their reason.
+    The ``classes.profiles`` (or ``inversions.profiles``) section: per
+    dataset id, profile ids (``platform:profile_no``) and their reason.
 
     :raises ValueError: If a dataset id is not configured, a profile id has
                         no colon, or a reason is unknown.
@@ -497,10 +670,9 @@ def _inversion_profiles(raw: Any, dataset_ids: List[str]) -> Dict[str, Dict[str,
     for dataset, names in (raw or {}).items():
         if dataset not in dataset_ids:
             raise ValueError(
-                f"inversions.profiles names the dataset '{dataset}', which is "
-                "not configured."
+                f"{section} names the dataset '{dataset}', which is not configured."
             )
-        where = f"inversions.profiles.{dataset}"
+        where = f"{section}.{dataset}"
         profiles[dataset] = _inversion_names(names, where)
         bad = sorted(code for code in profiles[dataset] if ":" not in code)
         if bad:

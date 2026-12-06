@@ -15,8 +15,8 @@ never appends and never reads what a previous run wrote, so deleting
 `site/data/` and rebuilding is always safe and always enough.
 
 `config/test_nrt.yaml` is the same thing against the real `nrtqclib` batch
-under `data/`: 8 datasets, 330 million observations, about three minutes and
-426 MB of output. Those inputs are 2.2 GB and are not in git, and
+under `data/`: 8 datasets, 330 million observations, about four minutes and
+420 MB of output. Those inputs are 2.2 GB and are not in git, and
 they are not published either: they stay where the `nrtqclib` run left them.
 What is published is what this build writes. `scripts/data_release.py` uploads
 `site/data/` to a release and the deploy renders that, so the trimming runs
@@ -26,7 +26,8 @@ once here rather than again on every push. See
 ## How one dataset is built
 
 Nothing holds a whole dataset in memory, because an input can carry a hundred
-million observations. Each one is read twice under polars' streaming engine:
+million observations. Each one is read three times, twice under polars'
+streaming engine:
 
 1. **The profile pass** groups every observation by `platform_code` and
    `profile_no`, and comes back with one row per profile: its observation
@@ -34,7 +35,14 @@ million observations. Each one is read twice under polars' streaming engine:
    trimming rule keeps it. One row per profile is small enough to collect,
    whatever the input was, and it answers `n_profiles_total` and
    `n_observations_total` on the way past.
-2. **The observation pass** rescans, keeps the qualifying profiles with a
+2. **The classes pass** reads the input in slices of 1 million rows,
+   carrying a profile cut at a slice's end over to the next, and measures
+   each kept profile whole: why each side alone flags levels of it, and why
+   nrtqclib alone flags density inversions on it
+   (`src/nrtqc_diff/classes.py`, and the rules in
+   [`ANALYSES.md`](ANALYSES.md#profile-classes)). Its memory is bounded by
+   the slice, not the dataset.
+3. **The observation pass** rescans, keeps the qualifying profiles with a
    semi-join against that list, and streams the result straight into
    `obs/{id}.parquet` without collecting it.
 
