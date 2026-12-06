@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-06
+
 ### Added
 
 - **Profile issues** (`analyses_format` 22): `profile_issues` counts,
