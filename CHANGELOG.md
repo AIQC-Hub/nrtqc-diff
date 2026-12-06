@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Profile issues** (`analyses_format` 22): `profile_issues` counts,
+  per product, every compared profile with an issue of the profile as a
+  whole, flagged or not: linked to other profiles of the same cast, merged
+  passes, an upcast, a position on land, density falling with depth,
+  repeated pressures, copied levels, Sea-Bird's bad value, values stored to
+  0.1. Each is split by how the flags treat the profile: no level flagged
+  by either side, by the producer only, by nrtqclib only, or by both.
+  `profile_issue_examples` gives the strongest examples of each, both
+  those no side flags and those some side does. The issues are taken from
+  the classes' measures over all compared profiles, in `analyse`; the
+  build and its files are unchanged. The "Why the flags differ" page shows
+  the counts, and `meta.json` records the issues under `rules.issues`.
+
 ## [0.26.1] - 2026-12-06
 
 ### Fixed

@@ -104,6 +104,13 @@ from nrtqc_diff.inversions import (
     inversion_rules,
     inversion_tables,
 )
+from nrtqc_diff.issues import (
+    issue_examples,
+    issue_frame,
+    issue_measures,
+    issue_rules,
+    issue_table,
+)
 from nrtqc_diff.linked import (
     bad_value_table,
     link_profiles,
@@ -146,7 +153,7 @@ from nrtqc_diff.reports import _label_columns as label_columns
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 21
+ANALYSES_FORMAT: int = 22
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -442,6 +449,8 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
     probable_obs: List[pl.DataFrame] = []
     item_tables: Dict[str, List[pl.DataFrame]] = {}
     linked: Dict[str, List[pl.DataFrame]] = {}
+    issue_rows: List[pl.DataFrame] = []
+    issue_examples_found: List[pl.DataFrame] = []
     for dataset in config.datasets:
         scan = _scan(dataset, spec, config.variables)
         # The output as written, for the passes that must not read
@@ -454,6 +463,21 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
             linked.setdefault(name, []).append(table)
         if dataset.data_mode is None:
             probable_obs.append(probable_flag_table(raw, mine, dataset, config))
+        if verbose:
+            print(f"[nrtqc-diff] {dataset.id}: looking for profile issues")
+        # The classes' measures over every compared profile, not only the
+        # published ones: an issue of the profile is there whatever the flags.
+        measures = issue_measures(
+            raw, mine.select(PROFILE_KEYS), config.variables, config.classes.rules
+        )
+        # Reduced to its table and examples at once: the frame holds every
+        # compared profile, and kept for all products it costs half a GB.
+        frame = issue_frame(mine, measures, config.variables, config.classes.rules)
+        issue_rows.append(issue_table(frame, _dataset_columns()))
+        issue_examples_found.append(
+            issue_examples(frame, _dataset_columns(), published)
+        )
+        del measures, frame
 
         land = mine.filter(pl.col("land")).select(PROFILE_KEYS)
         if land.height:
@@ -494,6 +518,25 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
                     item_tables.setdefault(name, []).append(table)
 
     tables.update(_class_tables(published, config, verbose))
+    if issue_rows:
+        tables["profile_issues"] = pl.concat(issue_rows).sort(
+            "dataset_id", maintain_order=True
+        )
+        found = [e for e in issue_examples_found if e.height]
+        if found:
+            tables["profile_issue_examples"] = pl.concat(
+                found, how="diagonal_relaxed"
+            ).sort("dataset_id", maintain_order=True)
+        if verbose:
+            share = tables["profile_issues"].filter(pl.col("issue") == "any")
+            print(
+                "[nrtqc-diff] profiles with a profile-level issue, and the share "
+                "no side flags a level of: "
+                + ", ".join(
+                    f"{r['dataset_id']} {r['share']:.1%} ({r['share_neither']:.0%})"
+                    for r in share.iter_rows(named=True)
+                )
+            )
     if "inversions_reasons" in tables:
         # The standing check before a release (docs/RELEASING.md): the
         # residual no rule explains, which is where missed merges would be.
@@ -4981,6 +5024,7 @@ def _write(
             "passes": pass_rules(),
             "inversions": inversion_rules(config.classes),
             "classes": class_rules(config.classes),
+            "issues": issue_rules(config.classes.rules),
             "duplicates": duplicate_rules(),
             "linked": linked_rules(),
             "set_aside": SET_ASIDE_ITEMS,

@@ -108,6 +108,7 @@ from nrtqc_diff.inversions import (
     whole_profiles,
     with_sigma0,
 )
+from nrtqc_diff.linked import N_OBS_DUP_COPY_COLUMN, N_OBS_DUP_PRES_COLUMN
 
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
 
@@ -384,8 +385,10 @@ def profile_measures(
       smooth profile, 1 on noise, under 1 on two interleaved tracks);
 
     and ``test_{t}``: nrtqclib's one-sided levels its test ``t`` flags, over
-    the variables; ``n_agree_good``, the levels both sides call good for
-    every variable, and ``n_agree_good_small``, those of them on such an
+    the variables; ``n_obs_dup_pres`` and ``n_obs_dup_copy``, every level
+    ctddump marks as repeating one above, whatever the flags;
+    ``n_agree_good``, the levels both sides call good for every variable,
+    and ``n_agree_good_small``, those of them on such an
     inversion. Then ctddump's measures (:data:`CTDDUMP_MEASURES`), the
     time and position flagged by the input, ``n_bad_value``, ``is_dup``,
     and with temperature and salinity, the density inversion measures of
@@ -626,6 +629,13 @@ def profile_measures(
         if "is_dup" in names
         else pl.lit(False).alias("is_dup")
     )
+    # Whatever the flags: the issues of a profile (nrtqc_diff.issues) count
+    # every marked level, where the classes count only the one-sided ones.
+    for kind, alias in (
+        ("pres", N_OBS_DUP_PRES_COLUMN),
+        ("copy", N_OBS_DUP_COPY_COLUMN),
+    ):
+        aggs.append((obs_dup == kind).sum().cast(pl.Int32).alias(alias))
     if density:
         temp = next(v for v in variables if v.name == "temp")
         level += [
