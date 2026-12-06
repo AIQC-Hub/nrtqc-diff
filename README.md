@@ -16,7 +16,7 @@ Two halves:
    files that can be served from GitHub Pages or any file host.
 
 The site's **Analyses** pages are made separately, where the data is:
-`uv run nrtqc-diff analyse` writes small tables and `Rscript
+after the build, `uv run nrtqc-diff analyse` writes small tables and `Rscript
 analysis/run_all.R` draws figures from them with ggplot2, as SVG for the
 site and PDF for a manuscript. See [`docs/ANALYSES.md`](docs/ANALYSES.md).
 

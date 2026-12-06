@@ -7,7 +7,7 @@
  * in rows and gets a node back.
  */
 
-import { ALL_MODES, flagMeaning, inputFlagNote } from "./labels.js";
+import { ALL_MODES, checkLabel, flagMeaning, inputFlagNote } from "./labels.js";
 
 /**
  * Create an element with a class and optional text.
@@ -877,6 +877,9 @@ export function formatPosition(latitude, longitude) {
  *                 inversions nrtqclib alone flags, in words.
  * @param {object} [options.dupReasons] `links.reasons` of catalog.json,
  *                 ctddump's reasons for linking profiles, in words.
+ * @param {object} [options.classes] `classes` of catalog.json, the profile
+ *                 classes, their tags and what shows merged passes, in
+ *                 words.
  * @returns {HTMLElement}
  */
 export function profileFacts(profile, options = {}) {
@@ -891,8 +894,11 @@ export function profileFacts(profile, options = {}) {
     passReasons = {},
     inversionReasons = {},
     dupReasons = {},
+    classes = {},
   } = options;
   const root = el("dl", "nq-facts");
+  const listed = (items) =>
+    items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items[0] ?? "";
 
   function fact(label, value, note, title) {
     if (value === null || value === undefined || value === "") return;
@@ -1000,6 +1006,64 @@ export function profileFacts(profile, options = {}) {
     );
     root.lastChild?.classList.add(`is-${profile.pass_severity}`);
   }
+  // Why each side alone flags levels of the profile, by nrtqc-diff's rules,
+  // the first that holds. nrtqclib's says which of its tests is behind most
+  // of those levels, or for merged passes what showed them. An unexplained
+  // nrtqclib class is marked, since it is the one to look at; the
+  // original's is not, since a producer's visual QC is explained by no rule.
+  const classWords = classes?.classes ?? {};
+  if (profile.nrtqclib_class) {
+    const key = profile.nrtqclib_class;
+    let note = "";
+    if (key === "merged_passes" && profile.merged_by) {
+      const signs = String(profile.merged_by)
+        .split("+")
+        .filter(Boolean)
+        .map((code) => classes?.evidence?.[code] ?? code);
+      note = `(shown by ${listed(signs)})`;
+    } else if (profile.nrtqclib_test === "temp_to_psal") {
+      note = "(mostly the temperature flag carried over)";
+    } else if (profile.nrtqclib_test) {
+      note = `(mostly its ${checkLabel(profile.nrtqclib_test).toLowerCase()} test)`;
+    }
+    fact(
+      "nrtqclib only",
+      classWords[key] ?? key,
+      note,
+      "Why nrtqclib alone flags levels of this profile, by nrtqc-diff's rules: the first that holds"
+    );
+    if (key === "unexplained") root.lastChild?.classList.add("is-warning");
+  }
+  if (profile.original_class) {
+    fact(
+      "Original only",
+      classWords[profile.original_class] ?? profile.original_class,
+      "",
+      "Why the original alone flags levels of this profile, by nrtqc-diff's rules: the first that holds"
+    );
+  }
+  // What else the rules found, leaving out what is said already: the
+  // classes, the group, and the marks with facts of their own below.
+  const said = new Set([
+    profile.nrtqclib_class,
+    profile.original_class,
+    "linked",
+    "bad_value",
+    "pressure_repeats",
+    "level_copies",
+  ]);
+  if (profile.data_mode === "mixed") said.add("merged_passes");
+  if (profile.data_mode === "up") said.add("upcast");
+  const also = String(profile.profile_tags ?? "")
+    .split("+")
+    .filter((tag) => tag && !said.has(tag))
+    .map((tag) => classes?.tags?.[tag] ?? tag);
+  fact(
+    "Also found",
+    listed(also),
+    "",
+    "Other issues nrtqc-diff's rules found on this profile"
+  );
   // Why nrtqclib alone flags density inversions here, by nrtqc-diff's rules
   // from the values. A profile no rule explains is marked, since it may
   // hold merged passes ctddump did not find.
@@ -1060,6 +1124,56 @@ export function profileFacts(profile, options = {}) {
     root.lastChild?.classList.add("is-warning");
   }
   fact("File", profile.filename, "", "The input file the profile was read from");
+  return root;
+}
+
+/**
+ * The dashboard's class filter: a choice of why the two sides differ, with
+ * one line under it saying what the chosen class means.
+ *
+ * A native select, because its choices fall under two headings, one per
+ * side, which `Inputs.select` cannot draw. Hidden, with a null value, when
+ * there is nothing to choose: a build before data format 10.
+ *
+ * @param {Array<object>} options from `classOptions`; the first is chosen.
+ * @returns {HTMLElement} a view whose value is the chosen option.
+ */
+export function classFilterView(options) {
+  const root = el("div", "nq-class-filter");
+  const setValue = asView(root, options[0] ?? null);
+  if (options.length === 0) {
+    root.hidden = true;
+    return root;
+  }
+  const select = el("select", "nq-class-select");
+  select.setAttribute("aria-label", "Why the two sides differ");
+  const groups = new Map();
+  options.forEach((option, index) => {
+    const item = el("option", null, option.label);
+    item.value = String(index);
+    if (!option.group) {
+      select.appendChild(item);
+      return;
+    }
+    if (!groups.has(option.group)) {
+      const group = el("optgroup");
+      group.label = option.group;
+      groups.set(option.group, group);
+      select.appendChild(group);
+    }
+    groups.get(option.group).appendChild(item);
+  });
+  const note = el("p", "nq-mode-note");
+  const describe = () => (note.textContent = root.value?.description ?? "");
+  // The select's own input event would reach the page before the value
+  // changed, so it stops here and the view announces the new value itself.
+  select.addEventListener("input", (event) => {
+    event.stopPropagation();
+    setValue(options[Number(select.value)]);
+    describe();
+  });
+  describe();
+  root.append(select, note);
   return root;
 }
 

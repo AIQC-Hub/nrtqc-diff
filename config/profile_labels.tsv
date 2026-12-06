@@ -1,0 +1,235 @@
+label_id	dataset_id	ctddump_stem	platform_code	profile_no_0410	profile_timestamp	filename	cast_pass_0410	label	group
+1	ar_ar	nrt_ar_ar	58C7	617	2007-05-03 15:58:00	AR_PR_CT_58C7	down	M	A two branches
+2	cora_bo	cora_bo	ARH170117	166	2011-12-21 09:21:00	CO_DMQCGL01_20111221_PR_CT	down	M	A two branches
+3	cora_bo	cora_bo	EXEC004A	3765	2011-12-21 09:21:00	CO_DMQCGL01_20111221_PR_CT	down	M	A two branches
+4	cora_bo	cora_bo	EXEC004D	79	1989-02-21 12:00:00	CO_DMQCGL01_19890221_PR_CT	down	R	A two branches
+5	cora_bo	cora_bo	EXEC004F	2435	1996-11-25 12:34:59	CO_DMQCGL01_19961125_PR_CT	down	R	A two branches
+6	bo_bo	nrt_bo_bo	FYN6100021	108	1990-03-13 12:00:00	BO_PR_CT_FYN6100021	down	R	A two branches
+7	cora_bo	cora_bo	FYN6500051	87	1989-02-22 00:00:00	CO_DMQCGL01_19890222_PR_CT	down	R	A two branches
+8	cora_bo	cora_bo	FYN6700053	104	1990-03-12 12:00:00	CO_DMQCGL01_19900312_PR_CT	down	R	A two branches
+9	cora_bo	cora_bo	FYN7501910	2	1990-02-21 12:00:00	CO_DMQCGL01_19900221_PR_CT	down	R	A two branches
+10	cora_ar	cora_ar	JWXY	272	1998-08-22 00:13:00	CO_DMQCGL01_19980822_PR_CT	down	M	A two branches
+11	ar_ar	nrt_ar_ar	LADU5	156	1994-08-05 16:43:00	AR_PR_CT_LADU5	down	M	A two branches
+12	cora_ar	cora_ar	LCLJ	19	2000-03-02 13:24:59	CO_DMQCGL01_20000302_PR_CT	down	M	A two branches
+13	bo_bo	nrt_bo_bo	RIB1510005	40	1994-07-28 10:31:00	BO_PR_CT_RIB1510005	down	M	A two branches
+14	bo_bo	nrt_bo_bo	RIB1510007	41	1994-12-22 11:55:59	BO_PR_CT_RIB1510007	down	M	A two branches
+15	bo_bo	nrt_bo_bo	ROS1727	5	1990-03-21 12:00:00	BO_PR_CT_ROS1727	down	M	A two branches
+16	cora_bo	cora_bo	SJYKFF4	93	1996-09-16 08:44:59	CO_DMQCGL01_19960916_PR_CT	down	U	A two branches
+17	cora_bo	cora_bo	STO0801049	92	2002-03-12 10:14:59	CO_DMQCGL01_20020312_PR_CT	down	M	A two branches
+18	mo_gl	nrt_mo_gl	TMFK	182	1987-09-12 17:17:59	GL_PR_CT_TMFK	down	G	A two branches
+19	cora_ar	cora_ar	4901356	555	2012-10-02 12:00:00	CO_DMQCGL01_20121002_PR_CT	down	S	B weaker branches
+20	cora_ar	cora_ar	4901376	301	2014-10-07 00:00:00	CO_DMQCGL01_20141007_PR_CT	down	S	B weaker branches
+21	cora_ar	cora_ar	587C	1516	2018-09-18 06:49:00	CO_DMQCGL01_20180918_PR_CT	down	G	B weaker branches
+22	ar_ar	nrt_ar_ar	58HG	270	2009-06-26 19:35:59	AR_PR_CT_58HG	down	N	B weaker branches
+23	ar_ar	nrt_ar_ar	58XV	1508	2017-08-09 13:16:59	AR_PR_CT_58XV	down	N	B weaker branches
+24	bo_bo	nrt_bo_bo	ARH170006	787	2002-08-05 11:23:59	BO_PR_CT_ARH170006	down	G	B weaker branches
+25	cora_bo	cora_bo	ARH170084	38	1996-06-03 07:08:59	CO_DMQCGL01_19960603_PR_CT	down	G	B weaker branches
+26	cora_bo	cora_bo	ARH190004	115	1994-04-12 10:52:59	CO_DMQCGL01_19940412_PR_CT	down	R	B weaker branches
+27	bo_bo	nrt_bo_bo	ARH190005	144	2012-11-06 11:57:59	BO_PR_CT_ARH190005	down	G	B weaker branches
+28	cora_ar	cora_ar	DBKV	880	1988-10-07 21:40:03	CO_DMQCGL01_19881007_PR_CT	down	G	B weaker branches
+29	bo_bo	nrt_bo_bo	DMU444	100	1990-09-27 22:15:59	BO_PR_CT_DMU444	down	P	B weaker branches
+30	cora_bo	cora_bo	EXEC004H	2298	2006-01-24 12:15:00	CO_DMQCGL01_20060124_PR_CT	down	N	B weaker branches
+31	cora_bo	cora_bo	EXIC0008	1483	2021-09-16 10:45:00	CO_DMQCGL01_20210916_PR_CT	down	G	B weaker branches
+32	mo_gl	nrt_mo_gl	FGTO	1287	2000-10-05 14:46:00	GL_PR_CT_FGTO	down	G	B weaker branches
+33	bo_bo	nrt_bo_bo	FRB65	479	2004-03-25 09:32:59	BO_PR_CT_FRB65	down	N	B weaker branches
+34	bo_bo	nrt_bo_bo	FRB75	196	1998-10-19 09:28:00	BO_PR_CT_FRB75	down	R	B weaker branches
+35	bo_bo	nrt_bo_bo	FYN6200029	75	1993-11-24 12:00:00	BO_PR_CT_FYN6200029	down	R	B weaker branches
+36	bo_bo	nrt_bo_bo	FYN6700053	1136	1997-09-08 12:00:00	BO_PR_CT_FYN6700053	down	G	B weaker branches
+37	cora_bo	cora_bo	FYN7101103	6	1992-07-06 12:00:00	CO_DMQCGL01_19920706_PR_CT	down	G	B weaker branches
+38	ar_ar	nrt_ar_ar	ITP-133	772	2024-12-06 18:30:03	AR_PR_CT_ITP-133	down	G	B weaker branches
+39	ar_gl	nrt_ar_gl	OCL0034	91	1974-07-27 16:04:46	GL_PR_CT_OCL0034	down	G	B weaker branches
+40	ar_gl	nrt_ar_gl	OCL0167	53	1977-07-28 10:30:00	GL_PR_CT_OCL0167	down	G	B weaker branches
+41	cora_mo	cora_mo	SHO1012	16	1996-07-19 15:07:59	CO_DMQCGL01_19960719_PR_CT	down	G	B weaker branches
+42	bo_bo	nrt_bo_bo	SJY1	344	2000-08-08 09:23:00	BO_PR_CT_SJY1	down	M	B weaker branches
+43	cora_bo	cora_bo	SJYKFF2	161	1996-04-23 09:52:00	CO_DMQCGL01_19960423_PR_CT	down	N	B weaker branches
+44	cora_bo	cora_bo	SMHIN14	146	2019-12-15 08:04:00	CO_DMQCGL01_20191215_PR_CT	down	G	B weaker branches
+45	bo_bo	nrt_bo_bo	STO0101021	47	2010-10-20 08:52:59	BO_PR_CT_STO0101021	down	G	B weaker branches
+46	cora_bo	cora_bo	STO0802008	396	2009-11-16 10:00:59	CO_DMQCGL01_20091116_PR_CT	down	N	B weaker branches
+47	bo_bo	nrt_bo_bo	STR0802008	208	2000-02-16 09:53:59	BO_PR_CT_STR0802008	down	N	B weaker branches
+48	bo_bo	nrt_bo_bo	VEJ0003750	93	1989-08-28 10:44:00	BO_PR_CT_VEJ0003750	down	R	B weaker branches
+49	bo_bo	nrt_bo_bo	VEJ0005790	69	1989-03-07 11:12:59	BO_PR_CT_VEJ0005790	down	R	B weaker branches
+50	bo_bo	nrt_bo_bo	VEJ0006870	764	2012-03-06 10:25:59	BO_PR_CT_VEJ0006870	down	N	B weaker branches
+51	bo_bo	nrt_bo_bo	VIB3708-1	582	2000-04-10 09:21:59	BO_PR_CT_VIB3708-1	down	G	B weaker branches
+52	ar_gl	nrt_ar_gl	VP407	208	1987-08-17 19:49:48	GL_PR_CT_VP407	down	G	B weaker branches
+53	bo_bo	nrt_bo_bo	VSJ10002	142	2004-08-19 09:47:00	BO_PR_CT_VSJ10002	down	R	B weaker branches
+54	bo_bo	nrt_bo_bo	VSJ30006	254	2003-12-08 13:00:00	BO_PR_CT_VSJ30006	down	R	B weaker branches
+55	cora_ar	cora_ar	4901362	485	2013-06-22 06:00:00	CO_DMQCGL01_20130622_PR_CT	down	S	C large, not branched
+56	ar_gl	nrt_ar_gl	4901387	255	2015-02-20 06:02:00	GL_PR_CT_4901387	down	S	C large, not branched
+57	cora_ar	cora_ar	58C7	3105	2012-02-14 11:35:00	CO_DMQCGL01_20120214_PR_CT	down	G	C large, not branched
+58	ar_ar	nrt_ar_ar	58GT	1868	1981-06-29 00:02:00	AR_PR_CT_58GT	down	G	C large, not branched
+59	cora_ar	cora_ar	58HG	770	2019-08-16 10:06:59	CO_DMQCGL01_20190816_PR_CT	down	G	C large, not branched
+60	cora_bo	cora_bo	ARH170004	36	2009-05-04 10:11:59	CO_DMQCGL01_20090504_PR_CT	down	G	C large, not branched
+61	bo_bo	nrt_bo_bo	ARH170006	1196	2010-10-20 09:39:00	BO_PR_CT_ARH170006	down	G	C large, not branched
+62	cora_ar	cora_ar	DBKV	313	1987-09-05 01:36:00	CO_DMQCGL01_19870905_PR_CT	down	G	C large, not branched
+63	bo_bo	nrt_bo_bo	DMU449	93	1999-11-08 22:27:59	BO_PR_CT_DMU449	down	R	C large, not branched
+64	cora_bo	cora_bo	EXEC0008	2498	2014-09-23 11:54:59	CO_DMQCGL01_20140923_PR_CT	down	N	C large, not branched
+65	mo_gl	nrt_mo_gl	EXEC0024	449	2003-03-25 10:38:58	GL_PR_CT_EXEC0024	down	G	C large, not branched
+66	cora_bo	cora_bo	EXEC004F	3607	2002-09-02 09:05:00	CO_DMQCGL01_20020902_PR_CT	down	G	C large, not branched
+67	cora_bo	cora_bo	EXEC004I	4398	2012-07-31 10:44:05	CO_DMQCGL01_20120731_PR_CT	down	G	C large, not branched
+68	cora_bo	cora_bo	EXIC0586	148	2019-07-17 10:03:00	CO_DMQCGL01_20190717_PR_CT	down	G	C large, not branched
+69	cora_bo	cora_bo	EXIC0589	545	2019-10-30 09:10:00	CO_DMQCGL01_20191030_PR_CT	down	N	C large, not branched
+70	mo_gl	nrt_mo_gl	FNCM	11549	2018-10-21 03:43:18	GL_PR_CT_FNCM	down	R	C large, not branched
+71	bo_bo	nrt_bo_bo	FRB1993	224	2002-02-14 09:50:59	BO_PR_CT_FRB1993	down	N	C large, not branched
+72	bo_bo	nrt_bo_bo	FRB20036	3	2007-10-29 11:46:00	BO_PR_CT_FRB20036	down	H	C large, not branched
+73	cora_bo	cora_bo	FRB65	430	2003-02-11 09:45:59	CO_DMQCGL01_20030211_PR_CT	down	G	C large, not branched
+74	cora_bo	cora_bo	FRB8550	82	2009-03-26 10:09:59	CO_DMQCGL01_20090326_PR_CT	down	N	C large, not branched
+75	bo_bo	nrt_bo_bo	FYN6300043	242	1993-08-04 12:00:00	BO_PR_CT_FYN6300043	down	H	C large, not branched
+76	bo_bo	nrt_bo_bo	FYN6500052	192	1997-11-24 12:00:00	BO_PR_CT_FYN6500052	down	G	C large, not branched
+77	cora_bo	cora_bo	FYN7101103	8	1992-09-07 12:00:00	CO_DMQCGL01_19920907_PR_CT	down	G	C large, not branched
+78	cora_bo	cora_bo	FYN7502002	1	1990-05-14 12:00:00	CO_DMQCGL01_19900514_PR_CT	down	G	C large, not branched
+79	ar_ar	nrt_ar_ar	ITP-133	2167	2025-05-10 17:00:03	AR_PR_CT_ITP-133	down	G	C large, not branched
+80	bo_bo	nrt_bo_bo	KBH1942	217	2004-11-24 11:33:00	BO_PR_CT_KBH1942	down	G	C large, not branched
+81	cora_bo	cora_bo	LCLJ	288	2006-01-24 07:32:00	CO_DMQCGL01_20060124_PR_CT	down	G	C large, not branched
+82	cora_bo	cora_bo	NOR409	115	2003-06-18 10:25:59	CO_DMQCGL01_20030618_PR_CT	down	N	C large, not branched
+83	ar_gl	nrt_ar_gl	OCL0245	199	1975-07-31 01:30:00	GL_PR_CT_OCL0245	down	G	C large, not branched
+84	cora_bo	cora_bo	SJY13B	75	1996-05-06 09:21:00	CO_DMQCGL01_19960506_PR_CT	down	G	C large, not branched
+85	bo_bo	nrt_bo_bo	SJYFF43	59	2002-06-24 11:12:00	BO_PR_CT_SJYFF43	down	G	C large, not branched
+86	cora_bo	cora_bo	SJYKFF2	66	1991-09-03 08:42:59	CO_DMQCGL01_19910903_PR_CT	down	G	C large, not branched
+87	bo_bo	nrt_bo_bo	SJYKFF6	91	2003-06-23 09:04:00	BO_PR_CT_SJYKFF6	down	N	C large, not branched
+88	bo_bo	nrt_bo_bo	SMHIANHOLTE	327	2008-08-02 07:30:59	BO_PR_CT_SMHIANHOLTE	down	G	C large, not branched
+89	bo_bo	nrt_bo_bo	SMHIP2	149	2004-06-28 10:53:00	BO_PR_CT_SMHIP2	down	N	C large, not branched
+90	bo_bo	nrt_bo_bo	STO0802008	328	2007-02-20 13:29:00	BO_PR_CT_STO0802008	down	G	C large, not branched
+91	ar_ar	nrt_ar_ar	TOP-1	3	2019-09-20 12:00:25	AR_PR_CT_TOP-1	down	B	C large, not branched
+92	ar_ar	nrt_ar_ar	TOP-9	2278	2024-08-21 00:33:38	AR_PR_CT_TOP-9	down	B	C large, not branched
+93	cora_mo	cora_mo	UWJE	38	1977-02-23 06:00:00	CO_DMQCGL01_19770223_PR_CT	down	S	C large, not branched
+94	bo_bo	nrt_bo_bo	VEJ0006883	75	2003-01-21 10:03:59	BO_PR_CT_VEJ0006883	down	G	C large, not branched
+95	cora_ar	cora_ar	VOLT	681	2021-08-25 17:44:00	CO_DMQCGL01_20210825_PR_CT	down	S	C large, not branched
+96	cora_bo	cora_bo	VSJ30006	334	2007-12-18 08:47:59	CO_DMQCGL01_20071218_PR_CT	down	G	C large, not branched
+97	ar_ar	nrt_ar_ar	587C	1897	2017-07-07 00:58:00	AR_PR_CT_587C	down	N	D medium
+98	ar_ar	nrt_ar_ar	58JR	923	1982-03-21 02:00:59	AR_PR_CT_58JR	down	M?	D medium
+99	cora_ar	cora_ar	58US	1252	2024-07-29 04:39:03	CO_DMQCGL01_20240729_PR_CT	down	G	D medium
+100	cora_bo	cora_bo	ARH190004	491	2009-09-30 08:07:00	CO_DMQCGL01_20090930_PR_CT	down	H	D medium
+101	ar_gl	nrt_ar_gl	CG2958	357	1987-09-05 09:31:47	GL_PR_CT_CG2958	down	G	D medium
+102	ar_gl	nrt_ar_gl	CGDT	1231	2006-10-02 01:43:00	GL_PR_CT_CGDT	down	M?	D medium
+103	mo_gl	nrt_mo_gl	EHUU	924	1998-11-07 15:41:30	GL_PR_CT_EHUU	down	G	D medium
+104	cora_bo	cora_bo	EXEC0008	4096	2015-11-11 12:04:00	CO_DMQCGL01_20151111_PR_CT	down	G	D medium
+105	cora_bo	cora_bo	EXEC004D	14371	2010-10-26 07:35:00	CO_DMQCGL01_20101026_PR_CT	down	G	D medium
+106	cora_bo	cora_bo	EXEC004F	3724	2003-01-30 09:31:05	CO_DMQCGL01_20030130_PR_CT	down	G	D medium
+107	cora_bo	cora_bo	EXEC004H	801	1998-02-09 12:43:05	CO_DMQCGL01_19980209_PR_CT	down	N	D medium
+108	cora_bo	cora_bo	EXEC004I	330	1990-08-08 11:20:04	CO_DMQCGL01_19900808_PR_CT	down	R	D medium
+109	mo_gl	nrt_mo_gl	EXEC0086	621	2005-03-24 10:43:58	GL_PR_CT_EXEC0086	down	G	D medium
+110	cora_ar	cora_ar	EXIC0509	74	2017-08-22 19:27:59	CO_DMQCGL01_20170822_PR_CT	down	N	D medium
+111	cora_bo	cora_bo	EXIC0582	47	2019-10-04 13:32:00	CO_DMQCGL01_20191004_PR_CT	down	N	D medium
+112	cora_bo	cora_bo	EXIC0584	66	2019-08-15 06:52:59	CO_DMQCGL01_20190815_PR_CT	down	G	D medium
+113	bo_bo	nrt_bo_bo	FRB1939	120	1999-02-10 09:49:00	BO_PR_CT_FRB1939	down	G	D medium
+114	bo_bo	nrt_bo_bo	FYN0018232	159	1998-12-07 12:00:00	BO_PR_CT_FYN0018232	down	G	D medium
+115	bo_bo	nrt_bo_bo	FYN6100014	490	1998-06-04 12:00:00	BO_PR_CT_FYN6100014	down	H	D medium
+116	ar_ar	nrt_ar_ar	ITP-133	358	2024-10-21 18:30:03	AR_PR_CT_ITP-133	down	G	D medium
+117	ar_ar	nrt_ar_ar	ITP-33	509	2010-06-17 06:00:04	AR_PR_CT_ITP-33	down	N	D medium
+118	cora_ar	cora_ar	ITP-6	558	2007-06-10 06:00:00	CO_DMQCGL01_20070610_PR_CT	down	B	D medium
+119	bo_bo	nrt_bo_bo	KBH1728	149	1998-10-19 08:31:59	BO_PR_CT_KBH1728	down	R	D medium
+120	bo_bo	nrt_bo_bo	KBH5005	35	2007-07-09 08:38:00	BO_PR_CT_KBH5005	down	H	D medium
+121	ar_gl	nrt_ar_gl	KGWU	1485	1988-10-12 21:00:00	GL_PR_CT_KGWU	down	G	D medium
+122	cora_ar	cora_ar	LCLJ	1188	2006-04-16 15:02:00	CO_DMQCGL01_20060416_PR_CT	down	M	D medium
+123	mo_gl	nrt_mo_gl	NIGD	850	1992-07-08 20:48:00	GL_PR_CT_NIGD	down	G	D medium
+124	cora_ar	cora_ar	OCL0279	4	1988-07-28 16:15:00	CO_DMQCGL01_19880728_PR_CT	down	N	D medium
+125	ar_gl	nrt_ar_gl	OHLV	1129	2002-12-12 21:24:59	GL_PR_CT_OHLV	down	G	D medium
+126	cora_bo	cora_bo	SJY16	89	1997-03-05 08:36:00	CO_DMQCGL01_19970305_PR_CT	down	R	D medium
+127	cora_bo	cora_bo	SJYKFF2	69	1991-12-03 11:58:59	CO_DMQCGL01_19911203_PR_CT	down	R	D medium
+128	bo_bo	nrt_bo_bo	SJYKFF4	103	1997-12-15 10:32:59	BO_PR_CT_SJYKFF4	down	G	D medium
+129	bo_bo	nrt_bo_bo	SMHIWLANDSKRONA	366	2020-05-11 15:40:59	BO_PR_CT_SMHIWLANDSKRONA	down	H	D medium
+130	bo_bo	nrt_bo_bo	STO0501018	21	2007-10-25 07:43:59	BO_PR_CT_STO0501018	down	G	D medium
+131	cora_mo	cora_mo	TMFK	175	1987-03-21 13:59:04	CO_DMQCGL01_19870321_PR_CT	down	G	D medium
+132	bo_bo	nrt_bo_bo	VEJ0004669	54	1988-01-26 11:04:59	BO_PR_CT_VEJ0004669	down	R	D medium
+133	bo_bo	nrt_bo_bo	VEJ0006489	694	2007-08-21 09:39:00	BO_PR_CT_VEJ0006489	down	N	D medium
+134	cora_bo	cora_bo	VEJ0006883	214	2005-12-05 10:25:59	CO_DMQCGL01_20051205_PR_CT	down	N	D medium
+135	bo_bo	nrt_bo_bo	VIB3723-1	470	1998-08-18 09:52:59	BO_PR_CT_VIB3723-1	down	U	D medium
+136	bo_bo	nrt_bo_bo	VIB3726-1	365	1999-01-18 09:21:00	BO_PR_CT_VIB3726-1	down	N	D medium
+137	cora_ar	cora_ar	WTEA	304	1982-07-30 11:00:00	CO_DMQCGL01_19820730_PR_CT	down	G	D medium
+138	cora_ar	cora_ar	WTEB	78	2010-08-06 19:37:01	CO_DMQCGL01_20100806_PR_CT	down	G	D medium
+139	cora_ar	cora_ar	3YAR	488	2003-05-22 06:52:00	CO_DMQCGL01_20030522_PR_CT	down	M?	E small (<0.02)
+140	ar_ar	nrt_ar_ar	58C7	138	2005-05-18 07:05:00	AR_PR_CT_58C7	down	M	E small (<0.02)
+141	cora_ar	cora_ar	58JH	12255	2003-09-11 21:23:05	CO_DMQCGL01_20030911_PR_CT	down	G	E small (<0.02)
+142	bo_bo	nrt_bo_bo	DMU1001	98	1996-02-14 06:05:00	BO_PR_CT_DMU1001	down	G	E small (<0.02)
+143	bo_bo	nrt_bo_bo	DMU441	132	1994-06-16 16:59:00	BO_PR_CT_DMU441	down	G	E small (<0.02)
+144	cora_bo	cora_bo	EXEC0008	928	2013-09-16 08:38:05	CO_DMQCGL01_20130916_PR_CT	down	G	E small (<0.02)
+145	bo_bo	nrt_bo_bo	FRB9000	106	2005-01-11 11:12:59	BO_PR_CT_FRB9000	down	N	E small (<0.02)
+146	bo_bo	nrt_bo_bo	FYN6100052	196	1998-02-12 12:00:00	BO_PR_CT_FYN6100052	down	H	E small (<0.02)
+147	bo_bo	nrt_bo_bo	FYN8232	231	2004-06-30 07:32:59	BO_PR_CT_FYN8232	down	N	E small (<0.02)
+148	cora_ar	cora_ar	ITP-58	885	2013-11-10 06:00:00	CO_DMQCGL01_20131110_PR_CT	down	N	E small (<0.02)
+149	bo_bo	nrt_bo_bo	KBH1723	329	2005-12-22 07:43:59	BO_PR_CT_KBH1723	down	G	E small (<0.02)
+150	bo_bo	nrt_bo_bo	KBH1728	218	2000-07-05 07:19:59	BO_PR_CT_KBH1728	down	N	E small (<0.02)
+151	ar_ar	nrt_ar_ar	LCLJ	1068	2004-02-14 09:37:59	AR_PR_CT_LCLJ	down	M	E small (<0.02)
+152	ar_gl	nrt_ar_gl	NODC31HX	3412	1986-08-14 19:43:47	GL_PR_CT_NODC31HX	down	G	E small (<0.02)
+153	ar_gl	nrt_ar_gl	NRUO	279	1984-11-06 21:29:31	GL_PR_CT_NRUO	down	U	E small (<0.02)
+154	cora_ar	cora_ar	OCL0235	101	1981-09-19 11:04:00	CO_DMQCGL01_19810919_PR_CT	down	G	E small (<0.02)
+155	cora_bo	cora_bo	SJY16	191	2002-04-04 11:19:00	CO_DMQCGL01_20020404_PR_CT	down	G	E small (<0.02)
+156	bo_bo	nrt_bo_bo	VEJ0006089	159	2005-07-25 09:36:00	BO_PR_CT_VEJ0006089	down	N	E small (<0.02)
+157	ar_ar	nrt_ar_ar	58AA	3048	2005-09-11 06:10:40	AR_PR_CT_58AA	down	ok	clean
+158	cora_ar	cora_ar	58AA	10496	2014-10-02 06:16:03	CO_DMQCGL01_20141002_PR_CT	down	ok	clean
+159	ar_ar	nrt_ar_ar	58AA	12027	2013-02-13 02:57:52	AR_PR_CT_58AA	down	ok	clean
+160	cora_bo	cora_bo	58GD	6203	2023-12-07 13:24:04	CO_DMQCGL01_20231207_PR_CT	down	ok	clean
+161	cora_ar	cora_ar	58JH	4403	1995-04-21 01:50:05	CO_DMQCGL01_19950421_PR_CT	down	ok	clean
+162	ar_gl	nrt_ar_gl	EXUD0007	2653	2010-09-17 06:00:00	GL_PR_CT_EXUD0007	down	ok	clean
+163	cora_bo	cora_bo	58GD	5029	2020-09-18 14:24:02	CO_DMQCGL01_20200918_PR_CT	mixed	check	mixed
+164	ar_gl	nrt_ar_gl	DBFP	13225	2005-10-26 08:33:00	GL_PR_CT_DBFP	mixed	check	mixed
+165	bo_bo	nrt_bo_bo	DMU450	191	2006-02-13 17:07:59	BO_PR_CT_DMU450	mixed	R	mixed
+166	mo_gl	nrt_mo_gl	EXEC0016	882	1994-08-04 00:00:00	GL_PR_CT_EXEC0016	mixed	ok	mixed
+167	mo_gl	nrt_mo_gl	FMCY	9622	2017-05-29 10:27:27	GL_PR_CT_FMCY	mixed	ok	mixed
+168	cora_ar	cora_ar	LADU5	74	1993-11-30 12:47:00	CO_DMQCGL01_19931130_PR_CT	mixed	ok	mixed
+169	cora_ar	cora_ar	LCLJ	86	2000-12-31 08:54:59	CO_DMQCGL01_20001231_PR_CT	mixed	ok	mixed
+170	cora_ar	cora_ar	LCLJ	1085	2005-08-07 08:09:59	CO_DMQCGL01_20050807_PR_CT	mixed	ok	mixed
+171	cora_bo	cora_bo	LCLJ	76	2000-08-24 09:08:59	CO_DMQCGL01_20000824_PR_CT	mixed	ok	mixed
+172	cora_bo	cora_bo	SNGH	187	2010-06-30 15:04:00	CO_DMQCGL01_20100630_PR_CT	mixed	check	mixed
+173	cora_ar	cora_ar	TFEA	2690	2002-08-08 06:00:00	CO_DMQCGL01_20020808_PR_CT	mixed	check	mixed
+174	cora_ar	cora_ar	VRBI2	609	1992-08-10 18:25:00	CO_DMQCGL01_19920810_PR_CT	mixed	check	mixed
+201	ar_ar	nrt_ar_ar	LCLJ	944	2003-07-04 18:18:59	AR_PR_CT_LCLJ	down	M	top platform
+202	ar_ar	nrt_ar_ar	LCLJ	482	2001-10-30 08:52:59	AR_PR_CT_LCLJ	down	M?	top platform
+203	ar_ar	nrt_ar_ar	LCLJ	1917	2006-06-16 17:51:00	AR_PR_CT_LCLJ	down	M	top platform
+204	ar_ar	nrt_ar_ar	LCLJ	939	2003-06-28 19:34:00	AR_PR_CT_LCLJ	down	M?	top platform
+205	ar_ar	nrt_ar_ar	LCLJ	882	2003-05-13 07:40:00	AR_PR_CT_LCLJ	down	M	top platform
+206	ar_ar	nrt_ar_ar	3YAR	1016	2005-02-26 10:48:59	AR_PR_CT_3YAR	down	M?	top platform
+207	ar_ar	nrt_ar_ar	3YAR	1049	2005-04-14 07:58:00	AR_PR_CT_3YAR	down	M	top platform
+208	ar_ar	nrt_ar_ar	3YAR	636	2003-10-16 06:55:00	AR_PR_CT_3YAR	down	M?	top platform
+209	ar_ar	nrt_ar_ar	3YAR	313	2002-07-01 10:59:00	AR_PR_CT_3YAR	down	U	top platform
+210	ar_ar	nrt_ar_ar	3YAR	297	2002-06-12 07:22:59	AR_PR_CT_3YAR	down	M?	top platform
+211	ar_ar	nrt_ar_ar	58C7	153	2005-08-25 12:55:00	AR_PR_CT_58C7	down	N	top platform
+212	ar_ar	nrt_ar_ar	58C7	1376	2009-07-05 03:47:59	AR_PR_CT_58C7	down	G	top platform
+213	ar_ar	nrt_ar_ar	58C7	354	2006-07-08 09:29:00	AR_PR_CT_58C7	down	G	top platform
+214	ar_ar	nrt_ar_ar	58C7	369	2006-07-11 09:34:59	AR_PR_CT_58C7	down	M	top platform
+215	ar_ar	nrt_ar_ar	58C7	132	2005-05-12 06:45:00	AR_PR_CT_58C7	down	M	top platform
+216	mo_gl	nrt_mo_gl	FKJB	2800	2016-07-18 14:46:00	GL_PR_CT_FKJB	down	N	top platform
+217	mo_gl	nrt_mo_gl	FKJB	1585	2015-09-19 08:03:26	GL_PR_CT_FKJB	down	G	top platform
+218	mo_gl	nrt_mo_gl	FKJB	701	2008-07-17 07:25:59	GL_PR_CT_FKJB	down	R	top platform
+219	mo_gl	nrt_mo_gl	FKJB	800	2010-05-07 13:40:00	GL_PR_CT_FKJB	down	G	top platform
+220	mo_gl	nrt_mo_gl	FKJB	994	2012-07-12 14:54:59	GL_PR_CT_FKJB	down	R	top platform
+221	ar_ar	nrt_ar_ar	58S2	3368	2017-02-06 19:59:00	AR_PR_CT_58S2	down	I	top platform
+222	ar_ar	nrt_ar_ar	58S2	3605	2017-10-10 00:31:00	AR_PR_CT_58S2	down	I	top platform
+223	ar_ar	nrt_ar_ar	58S2	3648	2017-10-13 03:55:59	AR_PR_CT_58S2	down	I	top platform
+224	ar_ar	nrt_ar_ar	58S2	3249	2017-02-05 04:21:00	AR_PR_CT_58S2	down	I	top platform
+225	ar_ar	nrt_ar_ar	58S2	3632	2017-10-12 06:36:00	AR_PR_CT_58S2	down	I	top platform
+226	ar_ar	nrt_ar_ar	JWXY	6	1996-05-29 14:54:59	AR_PR_CT_JWXY	down	M?	top platform
+227	ar_ar	nrt_ar_ar	JWXY	329	1998-08-16 22:32:59	AR_PR_CT_JWXY	down	M	top platform
+228	ar_ar	nrt_ar_ar	JWXY	96	1997-05-12 10:06:59	AR_PR_CT_JWXY	down	N	top platform
+229	ar_ar	nrt_ar_ar	JWXY	323	1998-08-06 18:05:00	AR_PR_CT_JWXY	down	M	top platform
+230	ar_ar	nrt_ar_ar	JWXY	497	1999-12-10 18:37:00	AR_PR_CT_JWXY	down	G	top platform
+231	cora_bo	cora_bo	EXEC004D	7597	1999-12-16 10:48:59	CO_DMQCGL01_19991216_PR_CT	down	G	top platform
+232	cora_bo	cora_bo	EXEC004D	3155	1993-10-13 12:00:00	CO_DMQCGL01_19931013_PR_CT	down	R	top platform
+233	cora_bo	cora_bo	EXEC004D	3222	1993-11-15 12:00:00	CO_DMQCGL01_19931115_PR_CT	down	G	top platform
+234	cora_bo	cora_bo	EXEC004D	1673	1991-10-21 12:00:00	CO_DMQCGL01_19911021_PR_CT	down	R	top platform
+235	cora_bo	cora_bo	EXEC004D	8287	2000-08-31 06:37:59	CO_DMQCGL01_20000831_PR_CT	down	N	top platform
+236	cora_bo	cora_bo	EXIC0008	59	2021-02-04 11:25:59	CO_DMQCGL01_20210204_PR_CT	down	H	top platform
+237	cora_bo	cora_bo	EXIC0008	898	2021-07-12 08:57:59	CO_DMQCGL01_20210712_PR_CT	down	G	top platform
+238	cora_bo	cora_bo	EXIC0008	838	2021-07-02 06:29:00	CO_DMQCGL01_20210702_PR_CT	down	G	top platform
+239	cora_bo	cora_bo	EXIC0008	1447	2021-09-15 05:39:59	CO_DMQCGL01_20210915_PR_CT	down	N	top platform
+240	cora_bo	cora_bo	EXIC0008	1099	2021-08-06 03:23:00	CO_DMQCGL01_20210806_PR_CT	down	G	top platform
+241	cora_bo	cora_bo	EXEC0008	66	2013-02-06 08:42:04	CO_DMQCGL01_20130206_PR_CT	down	G	top platform
+242	cora_bo	cora_bo	EXEC0008	593	2013-07-23 11:38:00	CO_DMQCGL01_20130723_PR_CT	down	G	top platform
+243	cora_bo	cora_bo	EXEC0008	1319	2013-11-14 13:21:00	CO_DMQCGL01_20131114_PR_CT	down	G	top platform
+244	cora_bo	cora_bo	EXEC0008	479	2013-06-25 08:23:04	CO_DMQCGL01_20130625_PR_CT	down	G	top platform
+245	cora_bo	cora_bo	EXEC0008	3324	2015-05-05 08:28:00	CO_DMQCGL01_20150505_PR_CT	down	G	top platform
+246	ar_ar	nrt_ar_ar	58JR	7759	2006-05-04 10:30:00	AR_PR_CT_58JR	down	M?	top platform
+247	ar_ar	nrt_ar_ar	58JR	5046	1994-09-01 21:00:00	AR_PR_CT_58JR	down	N	top platform
+248	ar_ar	nrt_ar_ar	58JR	257	1980-08-04 06:02:59	AR_PR_CT_58JR	down	S	top platform
+249	ar_ar	nrt_ar_ar	58JR	6266	2000-03-29 02:39:59	AR_PR_CT_58JR	down	G	top platform
+250	ar_ar	nrt_ar_ar	58JR	1743	1984-04-11 00:59:59	AR_PR_CT_58JR	down	N	top platform
+251	ar_gl	nrt_ar_gl	OCL0077	80	2000-10-23 07:16:02	GL_PR_CT_OCL0077	down	B	top platform
+252	ar_gl	nrt_ar_gl	OCL0077	35	2000-10-19 06:48:47	GL_PR_CT_OCL0077	down	U	top platform
+253	ar_gl	nrt_ar_gl	OCL0077	56	2000-10-21 07:54:23	GL_PR_CT_OCL0077	down	B	top platform
+254	ar_gl	nrt_ar_gl	OCL0077	101	2000-10-24 09:40:31	GL_PR_CT_OCL0077	down	B	top platform
+255	ar_gl	nrt_ar_gl	OCL0077	6	2000-10-17 14:13:50	GL_PR_CT_OCL0077	down	U	top platform
+256	cora_bo	cora_bo	EXEC004H	532	1995-05-09 12:03:04	CO_DMQCGL01_19950509_PR_CT	down	G	top platform
+257	cora_bo	cora_bo	EXEC004H	54	1989-02-28 10:45:05	CO_DMQCGL01_19890228_PR_CT	down	R	top platform
+258	cora_bo	cora_bo	EXEC004H	1050	1999-05-19 11:33:00	CO_DMQCGL01_19990519_PR_CT	down	G	top platform
+259	cora_bo	cora_bo	EXEC004H	1177	1999-11-08 10:51:00	CO_DMQCGL01_19991108_PR_CT	down	G	top platform
+260	cora_bo	cora_bo	EXEC004H	816	1998-02-23 12:08:04	CO_DMQCGL01_19980223_PR_CT	down	G	top platform

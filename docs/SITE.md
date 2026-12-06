@@ -100,7 +100,15 @@ project title, so repeating it there said nothing twice.
    count beside a product is its published profiles in the chosen data mode,
    which `setTreeMode` rewrites in place: a tree drawn again would select its
    first product again, and the reader would lose the one they were on.
-3. **The profile**, from a searchable paged list (`profileListView`), three
+3. **Why they differ** (`classFilterView`), a choice of one class from
+   nrtqc-diff's profile classes, under a heading per side: "nrtqclib only"
+   and "Original only", any profile first. It narrows the profile list and
+   nothing else, with one line under it saying what the class means. It
+   is a cell of its own rather than part of the list so that the choice
+   holds when the product or the group changes; the tree's counts ignore
+   it. The choices come from `classes` in the catalog (`classOptions` in
+   `labels.js`), and a build without classes hides it.
+4. **The profile**, from a searchable paged list (`profileListView`), three
    columns wide because the sidebar is narrow. It opens on the first page,
    worst disagreement first, with a row already selected: an empty panel
    reads as a broken page. Its value is the selected row, `null` when nothing
@@ -176,6 +184,17 @@ The **density inversions** fact gives nrtqc-diff's reason, in words from
 inversions on a downcast, with the number of inversions. A profile no rule
 explains is marked like a warning, since it may hold merged passes ctddump
 did not find.
+
+The **profile classes** say why each side alone flags levels of the
+profile, by nrtqc-diff's rules (`classes` in the catalog, and
+[`ANALYSES.md`](ANALYSES.md#profile-classes)): **nrtqclib only** and
+**Original only**, each shown only when that side flags a level on its own.
+nrtqclib's adds the test behind most of those levels, or for merged passes
+what showed them. An unexplained nrtqclib class is marked like a warning,
+since it is the one to look at; the original's is not, since a producer's
+visual QC is explained by no rule. **Also found** lists the other issues
+the rules found on the profile, leaving out the classes, the group, and the
+marks that have facts of their own.
 
 Three facts come from ctddump's marks (0.43.1 on), each shown only when it
 applies. **Linked** names why ctddump links the profile to others it judges
@@ -344,7 +363,7 @@ in this repository that goes stale, together with `QC_CHECKS` in `labels.js`.
 **The Analyses pages** (`analyses-conversion`, `analyses-upcasts`, `analyses-passes`, `analyses-products`,
 `analyses-depth`, `analyses-input-flags`, `analyses-data-mode`,
 `analyses-probable-flags`, `analyses-flags`, `analyses-flags-original`,
-`analyses-flags-nrtqclib`) are a different kind of page. They
+`analyses-flags-nrtqclib`, `analyses-classes`) are a different kind of page. They
 query nothing: their figures were drawn in R and their tables computed in
 Python where the data is, and the pages fetch both from `data/analyses/`
 with `analyses.js`. Without them, as in the demo build, each page says the
@@ -504,6 +523,9 @@ The site has no test runner. After a change:
    dashboard the tree's counts change while the selected product stays
    selected, the list holds only that group, and a delayed profile draws
    diamonds and names its data mode in the facts; on the summary and
-   platforms pages the three groups add up to "All profiles".
+   platforms pages the three groups add up to "All profiles". Choose a
+   class under "Why they differ": the list holds only that class, the
+   facts of a profile in it name the class, and choosing another product
+   keeps the class.
 3. The browser console must be clean. DuckDB's own logger is chatty at info
    level; anything at error level is a real problem.

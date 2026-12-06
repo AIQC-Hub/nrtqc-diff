@@ -24,19 +24,23 @@ the reasons here say, from the values alone, why a profile is in it:
 ========================  ==================================================
 
 The rules and their thresholds were set against 234 profiles labelled by
-eye (``docs/ANALYSES.md``, *Density inversion reasons*). A reason is given
-to a profile at sea that ctddump does not mark as merged passes or as an
-upcast, with at least one level nrtqclib alone flags for density inversion.
+eye (``docs/ANALYSES.md``, *Density inversion reasons*); the thresholds
+they share with the profile classes are set in the configuration
+(:class:`~nrtqc_diff.config.ClassRules`). A reason is given to a profile at
+sea that ctddump does not mark as merged passes or as an upcast, with at
+least one level nrtqclib alone flags for density inversion.
 
-Everything is computed from whole profiles in slices of the input, never
-over the whole of it, so memory stays bounded by the slice.
+The measures are taken by the profile classes' pass
+(:func:`nrtqc_diff.classes.profile_measures`), from whole profiles in slices
+of the input (:func:`whole_profiles`), never over the whole of it, so
+memory stays bounded by the slice.
 """
 
-from typing import Dict, List, Optional
+from typing import Dict, Iterator, List, Optional
 
 import polars as pl
 
-from nrtqc_diff.config import VariableSpec
+from nrtqc_diff.config import ClassesSpec, ClassRules, VariableSpec
 from nrtqc_diff.flags import is_one_of, original_flag, usable_flag
 from nrtqc_diff.linked import without_missing_values
 
@@ -46,6 +50,13 @@ REASON_COLUMN: str = "inversion_reason"
 #: The column with the profile's count of inversions beyond
 #: :data:`NRTQCLIB_THRESHOLD`.
 COUNT_COLUMN: str = "n_inversions"
+
+#: The published names of the measures ``n_good`` and ``n_flagged``
+#: (:data:`MEASURES`), which the residual is decided on.
+PUBLISHED_MEASURES: Dict[str, str] = {
+    "n_good": "n_good_temp",
+    "n_flagged": "n_inversion_flagged",
+}
 
 #: nrtqclib's flag for the density inversion test of temperature. The
 #: salinity column carries the same flags.
@@ -57,27 +68,10 @@ NRTQCLIB_THRESHOLD: float = 0.03
 #: The threshold the Arctic and Baltic centres give, in kg/m³.
 CENTRE_THRESHOLD: float = 0.05
 
-#: The step a coarsely stored value sits on.
+#: The step a coarsely stored value sits on. 0.1 °C or 0.1 in salinity is
+#: about 0.02 to 0.08 kg/m³; merged passes stored to 0.1 invert by more
+#: (``ClassRules.coarse_max_inversion``).
 COARSE_STEP: float = 0.1
-
-#: The share of a variable's values on :data:`COARSE_STEP` that makes it
-#: coarse.
-COARSE_MIN_SHARE: float = 0.95
-
-#: The largest median inversion, in kg/m³, still taken as one coarse step:
-#: 0.1 °C or 0.1 in salinity is about 0.02 to 0.08 kg/m³. Merged passes
-#: stored to 0.1 invert by more.
-COARSE_MAX_INVERSION: float = 0.15
-
-#: The levels at each end of a profile whose mean density is compared.
-FALL_LEVELS: int = 5
-
-#: How much denser, in kg/m³, the top of a profile must be than its bottom
-#: for the density to fall with depth.
-FALL_MIN: float = 0.05
-
-#: The median level spacing, in dbar, from which levels are sparse.
-SPARSE_SPACING: float = 5.0
 
 #: At most this many inversions are isolated, whatever their size.
 ISOLATED_MAX: int = 8
@@ -95,7 +89,7 @@ RESIDUAL_MIN_LEVELS: int = 20
 RESIDUAL_MIN_SHARE: float = 0.2
 
 #: Rows read from the input at a time.
-CHUNK_ROWS: int = 2_000_000
+CHUNK_ROWS: int = 1_000_000
 
 #: The reasons a platform can be named with in ``inversions.platforms``.
 PLATFORM_REASONS: Dict[str, str] = {
@@ -114,7 +108,21 @@ INVERSION_REASONS: Dict[str, str] = {
 
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
 
-#: The per-profile measures :func:`profile_measures` returns, besides the keys.
+#: The per-profile measures the reasons are decided on, besides the keys,
+#: as :func:`nrtqc_diff.classes.profile_measures` returns them:
+#:
+#: - ``n_good``: levels with a temperature and a good input flag for it;
+#: - ``n_flagged``: levels nrtqclib alone flags for density inversion
+#:   (:func:`flagged_alone`);
+#: - ``n_inversions``: consecutive pairs whose sigma-0 inverts by more than
+#:   :data:`NRTQCLIB_THRESHOLD`, and ``inversion_median`` the median of
+#:   those inversions;
+#: - ``density_fall``: the mean sigma-0 of the first
+#:   ``ClassRules.fall_levels`` levels with one less that of the last,
+#:   positive when the top is denser;
+#: - ``level_spacing``: the median pressure step between consecutive levels;
+#: - ``temp_on_step``, ``psal_on_step``: the share of values on
+#:   :data:`COARSE_STEP`.
 MEASURES: List[str] = [
     "n_good",
     "n_flagged",
@@ -244,66 +252,6 @@ def _on_step(value: pl.Expr) -> pl.Expr:
     return on.filter(value.is_not_null()).mean()
 
 
-def profile_measures(rows: pl.DataFrame, temp: VariableSpec) -> pl.DataFrame:
-    """
-    The measures the reasons are decided on, one row per profile.
-
-    ``rows`` holds whole profiles. Consecutive levels are compared in
-    ``observation_no`` order, as nrtqclib's test compares them.
-
-    - ``n_good``: levels with a temperature and a good input flag for it;
-    - ``n_flagged``: levels nrtqclib alone flags for density inversion
-      (:func:`flagged_alone`);
-    - ``n_inversions``: consecutive pairs whose sigma-0 inverts by more than
-      :data:`NRTQCLIB_THRESHOLD`, and ``inversion_median`` the median of
-      those inversions;
-    - ``density_fall``: the mean sigma-0 of the first :data:`FALL_LEVELS`
-      levels with one less that of the last, positive when the top is
-      denser;
-    - ``level_spacing``: the median pressure step between consecutive levels;
-    - ``temp_on_step``, ``psal_on_step``: the share of values on
-      :data:`COARSE_STEP`.
-
-    :param rows: Observations with the keys, ``observation_no``, ``pres``,
-                 ``temp``, ``psal``, the temperature flag and
-                 :data:`DENSITY_ITEM`.
-    :param temp: The temperature variable.
-    """
-    same = pl.all_horizontal(
-        [(pl.col(k) == pl.col(k).shift(1)) for k in PROFILE_KEYS]
-    ).fill_null(False)
-    sigma = pl.col("_sigma")
-    inversion = pl.when(pl.col("_same")).then(sigma.shift(1) - sigma)
-    step = pl.when(pl.col("_same")).then(pl.col("pres") - pl.col("pres").shift(1))
-    inverted = pl.col("_inversion") > NRTQCLIB_THRESHOLD
-    return (
-        rows.lazy()
-        .sort(PROFILE_KEYS + ["observation_no"])
-        .pipe(with_sigma0)
-        .with_columns(
-            same.alias("_same"),
-            (pl.col("temp").is_not_null() & good_input(temp)).alias("_good"),
-            flagged_alone(temp).alias("_flagged"),
-        )
-        .with_columns(inversion.alias("_inversion"), step.alias("_step"))
-        .group_by(PROFILE_KEYS)
-        .agg(
-            pl.col("_good").sum().cast(pl.Int32).alias("n_good"),
-            pl.col("_flagged").sum().cast(pl.Int32).alias("n_flagged"),
-            inverted.sum().cast(pl.Int32).alias(COUNT_COLUMN),
-            pl.col("_inversion").filter(inverted).median().alias("inversion_median"),
-            (
-                pl.col("_sigma").drop_nulls().head(FALL_LEVELS).mean()
-                - pl.col("_sigma").drop_nulls().tail(FALL_LEVELS).mean()
-            ).alias("density_fall"),
-            pl.col("_step").median().alias("level_spacing"),
-            _on_step(pl.col("temp")).alias("temp_on_step"),
-            _on_step(pl.col("psal")).alias("psal_on_step"),
-        )
-        .collect()
-    )
-
-
 def _named(column: pl.Expr, names: Optional[Dict[str, str]]) -> pl.Expr:
     if not names:
         return pl.lit(None, dtype=pl.Utf8)
@@ -313,20 +261,24 @@ def _named(column: pl.Expr, names: Optional[Dict[str, str]]) -> pl.Expr:
 def reason(
     platforms: Optional[Dict[str, str]] = None,
     profiles: Optional[Dict[str, str]] = None,
+    rules: Optional[ClassRules] = None,
 ) -> pl.Expr:
     """
-    The reason of each profile from its measures, in rule order (see the
-    module docstring); null where nrtqclib alone flags no level.
+    The reason of each profile from its measures (:data:`MEASURES`), in
+    rule order (see the module docstring); null where nrtqclib alone flags
+    no level, or the measures could not be taken.
 
     :param platforms: Platform codes named in the configuration, with
                       their reason from :data:`PLATFORM_REASONS`.
     :param profiles: The same for profile ids (``platform:profile_no``) of
                      the dataset, which come first.
+    :param rules: The thresholds; the defaults when None.
     """
+    rules = rules or ClassRules()
     median = pl.col("inversion_median")
     count = pl.col(COUNT_COLUMN)
-    coarse = (pl.col("temp_on_step") >= COARSE_MIN_SHARE) | (
-        pl.col("psal_on_step") >= COARSE_MIN_SHARE
+    coarse = (pl.col("temp_on_step") >= rules.coarse_min_share) | (
+        pl.col("psal_on_step") >= rules.coarse_min_share
     )
     profile_id = (
         pl.col("platform_code").cast(pl.Utf8)
@@ -337,17 +289,18 @@ def reason(
         _named(profile_id, profiles), _named(pl.col("platform_code"), platforms)
     )
     return (
-        pl.when(pl.col("n_flagged") == 0)
+        pl.when(pl.col("n_flagged").fill_null(0) == 0)
         .then(pl.lit(None, dtype=pl.Utf8))
         .when(named.is_not_null())
         .then(named)
-        .when((pl.col("density_fall") > FALL_MIN).fill_null(False))
+        .when((pl.col("density_fall") > rules.fall_min).fill_null(False))
         .then(pl.lit("density_falls"))
         .when(
-            coarse.fill_null(False) & (median <= COARSE_MAX_INVERSION).fill_null(True)
+            coarse.fill_null(False)
+            & (median <= rules.coarse_max_inversion).fill_null(True)
         )
         .then(pl.lit("coarse_resolution"))
-        .when((pl.col("level_spacing") >= SPARSE_SPACING).fill_null(False))
+        .when((pl.col("level_spacing") >= rules.sparse_spacing).fill_null(False))
         .then(pl.lit("sparse_levels"))
         .when(
             (count <= ISOLATED_MAX)
@@ -375,65 +328,43 @@ def in_residual() -> pl.Expr:
     ).fill_null(False)
 
 
-def inversion_reasons(
+def whole_profiles(
     scan: pl.LazyFrame,
+    columns: List[pl.Expr],
     candidates: pl.DataFrame,
-    temp: VariableSpec,
-    platforms: Optional[Dict[str, str]] = None,
-    profiles: Optional[Dict[str, str]] = None,
+    variables: List[VariableSpec],
     chunk_rows: int = CHUNK_ROWS,
-) -> pl.DataFrame:
+) -> Iterator[pl.DataFrame]:
     """
-    The measures and the reason of every candidate profile nrtqclib alone
-    flags a level of for density inversion.
+    The rows of the candidate profiles, :data:`CHUNK_ROWS` rows of the input
+    at a time, each profile whole in one slice.
 
-    The input is read :data:`CHUNK_ROWS` rows at a time; the rows of a
-    profile cut by a chunk's end are carried over to the next, which relies
-    on the input holding each profile's rows together, as ctddump writes it.
+    The rows of a profile cut by a slice's end are carried over to the
+    next, which relies on the input holding each profile's rows together,
+    as ctddump writes it. The flags of a level without a value say nothing
+    (as in :func:`nrtqc_diff.linked.prepare`), applied here to each slice: a
+    filter ahead of the slice would stop polars slicing at the file.
 
     :param scan: The NRT QC output.
-    :param candidates: The keys of the profiles that may get a reason: at
-                       sea and not marked as merged passes or an upcast.
-    :param temp: The temperature variable.
-    :param platforms: See :func:`reason`.
-    :param profiles: See :func:`reason`.
+    :param columns: What to read, besides the keys (read as text and
+                    ``Int64``).
+    :param candidates: The keys of the profiles to yield.
+    :param variables: The variables whose flags are set aside where the
+                      value is missing.
     :param chunk_rows: Rows per read.
-    :return: The keys, :data:`MEASURES` and :data:`REASON_COLUMN`, for the
-             profiles with a reason only; empty (with that schema) when the
-             input has no density inversion flags or no salinity.
+    :return: One frame per slice holding a candidate, in input order.
     """
-    names = scan.collect_schema().names()
-    schema = {
-        "platform_code": pl.Utf8,
-        "profile_no": pl.Int64,
-        "n_good": pl.Int32,
-        "n_flagged": pl.Int32,
-        COUNT_COLUMN: pl.Int32,
-        "inversion_median": pl.Float64,
-        "density_fall": pl.Float64,
-        "level_spacing": pl.Float64,
-        "temp_on_step": pl.Float64,
-        "psal_on_step": pl.Float64,
-        REASON_COLUMN: pl.Utf8,
-    }
-    needed = ["observation_no", "pres", "temp", "psal", temp.flag, DENSITY_ITEM]
-    if any(name not in names for name in needed) or not candidates.height:
-        return pl.DataFrame(schema=schema)
     keys = candidates.select(
         pl.col("platform_code").cast(pl.Utf8), pl.col("profile_no").cast(pl.Int64)
     ).unique()
+    if not keys.height:
+        return
     columns = [
         pl.col("platform_code").cast(pl.Utf8),
         pl.col("profile_no").cast(pl.Int64),
-        pl.col("observation_no").cast(pl.Int64),
-        pl.col("pres").cast(pl.Float64, strict=False).fill_nan(None),
-        pl.col("temp").cast(pl.Float64, strict=False).fill_nan(None),
-        pl.col("psal").cast(pl.Float64, strict=False).fill_nan(None),
-        pl.col(temp.flag),
-        pl.col(DENSITY_ITEM),
+        *columns,
     ]
     total = scan.select(pl.len()).collect().item()
-    parts: List[pl.DataFrame] = []
     carry: Optional[pl.DataFrame] = None
     for start in range(0, total, chunk_rows):
         part = scan.slice(start, chunk_rows).select(columns).collect()
@@ -448,25 +379,8 @@ def inversion_reasons(
             carry = part.filter(cut)
             part = part.filter(~cut)
         part = part.join(keys, on=PROFILE_KEYS, how="semi")
-        if not part.height:
-            continue
-        # The flags of a level without a value say nothing (as in
-        # nrtqc_diff.linked.prepare), applied here to each slice: a filter
-        # ahead of the slice would stop polars slicing at the file.
-        part = without_missing_values(part.lazy(), [temp]).collect()
-        flagged = part.filter(flagged_alone(temp)).select(PROFILE_KEYS).unique()
-        part = part.join(flagged, on=PROFILE_KEYS, how="semi")
         if part.height:
-            parts.append(profile_measures(part, temp))
-    if not parts:
-        return pl.DataFrame(schema=schema)
-    return (
-        pl.concat(parts)
-        .with_columns(reason(platforms, profiles))
-        .filter(pl.col(REASON_COLUMN).is_not_null())
-        .select(list(schema))
-        .cast(schema)
-    )
+            yield without_missing_values(part.lazy(), variables).collect()
 
 
 def _reason_order() -> pl.Expr:
@@ -476,11 +390,12 @@ def _reason_order() -> pl.Expr:
 
 
 def inversion_tables(
-    reasons: pl.DataFrame, label: List[str]
+    reasons: pl.DataFrame, label: List[str], extra: Optional[List[str]] = None
 ) -> Dict[str, pl.DataFrame]:
     """
-    The tables of the *Density inversion reasons* section, from the output
-    of :func:`inversion_reasons` stacked over the datasets with the dataset
+    The tables of the *Density inversion reasons* section, from the
+    profiles with a reason (:data:`REASON_COLUMN`), ``n_good``, ``n_flagged``
+    and :data:`COUNT_COLUMN`, stacked over the datasets with the dataset
     columns ``label``.
 
     - ``inversions_reasons``: per dataset and reason, the profiles, their
@@ -488,11 +403,13 @@ def inversion_tables(
       a reason and for the residual (:func:`in_residual`) apart;
     - ``inversions_review``: per dataset and platform, the residual profiles
       no rule explains, against the platform's residual;
-    - ``inversions_review_profiles``: those profiles, with their measures,
-      the highest share flagged first.
+    - ``inversions_review_profiles``: those profiles, with their counts and
+      the columns ``extra`` (the classes the profile is given), the highest
+      share flagged first.
 
     :return: The tables, none when no profile has a reason.
     """
+    reasons = reasons.filter(pl.col(REASON_COLUMN).is_not_null())
     if not reasons.height:
         return {}
     frame = reasons.with_columns(
@@ -554,10 +471,8 @@ def inversion_tables(
             "n_flagged",
             pl.col("share_flagged").round(3),
             COUNT_COLUMN,
-            pl.col("inversion_median").round(4),
-            pl.col("density_fall").round(4),
-            pl.col("level_spacing").round(3),
         ]
+        + [c for c in extra or [] if c in review.columns]
     ).sort(
         ["share_flagged", "dataset_id", "platform_code", "profile_no"],
         descending=[True, False, False, False],
@@ -569,27 +484,26 @@ def inversion_tables(
     }
 
 
-def inversion_rules(
-    config_platforms: Dict[str, str], config_profiles: Dict[str, Dict[str, str]]
-) -> Dict[str, object]:
+def inversion_rules(classes: ClassesSpec) -> Dict[str, object]:
     """
     The rules as ``meta.json`` records them: the reasons in words, the
     thresholds, and the platforms and profiles the configuration names.
     """
+    rules = classes.rules
     return {
         "reasons": INVERSION_REASONS,
         "nrtqclib_threshold": NRTQCLIB_THRESHOLD,
         "centre_threshold": CENTRE_THRESHOLD,
-        "fall_levels": FALL_LEVELS,
-        "fall_min": FALL_MIN,
+        "fall_levels": rules.fall_levels,
+        "fall_min": rules.fall_min,
         "coarse_step": COARSE_STEP,
-        "coarse_min_share": COARSE_MIN_SHARE,
-        "coarse_max_inversion": COARSE_MAX_INVERSION,
-        "sparse_spacing": SPARSE_SPACING,
+        "coarse_min_share": rules.coarse_min_share,
+        "coarse_max_inversion": rules.coarse_max_inversion,
+        "sparse_spacing": rules.sparse_spacing,
         "isolated_max": ISOLATED_MAX,
         "isolated_small_max": ISOLATED_SMALL_MAX,
         "residual_min_levels": RESIDUAL_MIN_LEVELS,
         "residual_min_share": RESIDUAL_MIN_SHARE,
-        "platforms": config_platforms,
-        "profiles": config_profiles,
+        "platforms": classes.platforms,
+        "profiles": classes.profiles,
     }

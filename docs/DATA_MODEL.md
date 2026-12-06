@@ -180,16 +180,37 @@ upcast marked `D`) or `up_unmarked` (an upcast kept apart with no `A` or
 `D`). They are published as ctddump writes them and do not change the
 group: they describe the profile, which the groups already set apart.
 
+**Profile classes.** nrtqc-diff's own reason why each side alone flags
+levels of a profile: `nrtqclib_class` for the levels nrtqclib alone flags,
+`original_class` for those the producer alone flags, each null when the
+side flags no level on its own. Every published profile is classified, by
+the first rule that holds: `broken_values` (named in the configuration),
+`other_variable`, `merged_passes`, `upcast`, `density_falls`,
+`pressure_problem`, `repeated_levels`, `whole_profile`,
+`surface_or_bottom`, `isolated` or `unexplained` on both sides;
+`regional_range`, `out_of_range`, `coarse_resolution`, `sparse_levels`,
+`near_threshold` and `at_gradient` on nrtqclib's only; `probably_bad` and
+`below_threshold` on the producer's only. `nrtqclib_test` names the test
+behind most of nrtqclib's one-sided levels, `merged_by` what shows merged
+passes (`ctddump`, `branches`, `dense`, `flags`, `+` joined) on a profile
+taken as merged, and `profile_tags` every issue found on the profile, not
+only the one that won. No flag changes: a class explains a difference in
+the comparison, it does not remove it. The rules are in
+[`ANALYSES.md`](ANALYSES.md#profile-classes).
+
 **Density inversion reasons.** nrtqc-diff's own reason why nrtqclib alone
 flags density inversions on a profile, in `inversion_reason`, with the
-number of inversions beyond nrtqclib's 0.03 kg/m³ in `n_inversions`. Given
-to a profile at sea, not `mixed` or `up`, with at least one level nrtqclib
-flags for density inversion whose temperature the input calls good, from
-its values: `broken_values` (named in the configuration), `density_falls`,
-`coarse_resolution`, `sparse_levels`, `isolated`, or `review` when no rule
-explains it. The rules are in
-[`ANALYSES.md`](ANALYSES.md#density-inversion-reasons). Like the pass
-errors, they describe the profile and do not change its group.
+number of inversions beyond nrtqclib's 0.03 kg/m³ in `n_inversions`, and
+the two counts the residual is decided on: `n_good_temp`, the levels with a
+temperature the input calls good, and `n_inversion_flagged`, those nrtqclib
+alone flags for density inversion. Given to a profile at sea, not `mixed`
+or `up`, with at least one such level, from its values: `broken_values`
+(named in the configuration), `density_falls`, `coarse_resolution`,
+`sparse_levels`, `isolated`, or `review` when no rule explains it. The
+measures are the profile classes', taken in the same pass, so the density
+falls by the classes' rule: leaving out the levels both sides flag. The
+rules are in [`ANALYSES.md`](ANALYSES.md#density-inversion-reasons). Like
+the pass errors, they describe the profile and do not change its group.
 
 **Estimated delayed mode.** A profile the columns call `nrt` or `unknown`
 is published as `estimated_delayed` when the flags of temperature or salinity look
@@ -237,7 +258,7 @@ not on its flags alone, and then filed under its group.
 ```json
 {
   "generated": "2026-09-21T18:34:38+00:00",
-  "data_format": 2,
+  "data_format": 10,
   "title": "NRT QC flag differences",
   "variables": [
     {
@@ -267,9 +288,23 @@ not on its flags alone, and then filed under its group.
     "pass_reason_column": "pass_reason",
     "pass_reasons": { "no_variable": "the file has no direction variable", "...": "..." }
   },
+  "classes": {
+    "columns": { "nrtqclib": "nrtqclib_class", "original": "original_class",
+                 "test": "nrtqclib_test", "merged_by": "merged_by", "tags": "profile_tags" },
+    "classes": { "broken_values": "the values are broken (named after looking at them)", "...": "..." },
+    "one_side": { "regional_range": "nrtqclib", "probably_bad": "original", "...": "..." },
+    "tags": ["broken_values", "merged_passes", "..."],
+    "tests": ["impossible_date", "...", "temp_to_psal"],
+    "thresholds": { "most": 0.5, "isolated_max": 8, "...": "..." },
+    "platforms": { "OCL0077": "broken_values" },
+    "profiles": { "ar_ar": { "TOP-1:3": "broken_values" } },
+    "...": "nrtqclib's own thresholds"
+  },
   "inversions": {
     "reason_column": "inversion_reason",
     "count_column": "n_inversions",
+    "good_column": "n_good_temp",
+    "flagged_column": "n_inversion_flagged",
     "reasons": { "broken_values": "the platform's values are broken", "...": "..." },
     "residual_min_levels": 20,
     "residual_min_share": 0.2
@@ -379,8 +414,15 @@ One row per published profile, across every dataset.
 | `mixed_by` | str | For a `mixed` profile, the ctddump tests that found it, `+` joined (`stored+zigzag`); empty otherwise, null before 0.41 |
 | `pass_severity` | str | ctddump's `error` or `warning` on whether the file describes the profile's passes; null with neither, and before 0.42 |
 | `pass_reason` | str | Its reasons, ctddump's codes `+` joined (`unknown+several_marks`); null with no severity |
+| `nrtqclib_class` | str | Why nrtqclib alone flags levels of the profile (see "Profile classes"); null when it flags none on its own |
+| `original_class` | str | Why the producer alone does; null when it flags none on its own |
+| `nrtqclib_test` | str | The nrtqclib test behind most of its one-sided levels (`density_inversion`, `spike`, ...); null when none is |
+| `merged_by` | str | What shows merged passes, `+` joined (`ctddump`, `branches`, `dense`, `flags`); null unless the profile is taken as merged |
+| `profile_tags` | str | Every issue found on the profile, `+` joined (`merged_passes+linked`); null with none |
 | `inversion_reason` | str | Why nrtqclib alone flags density inversions on the profile (see "Density inversion reasons"); null for a profile it flags none on, on land, `mixed` or `up`, and for an input without the density inversion flags |
 | `n_inversions` | i32 | Pairs of consecutive levels whose sigma-0 inverts by more than 0.03 kg/m³; null where `inversion_reason` is |
+| `n_good_temp` | i32 | Levels with a temperature the input calls good; null where `inversion_reason` is |
+| `n_inversion_flagged` | i32 | Of those, the levels nrtqclib alone flags for density inversion; null where `inversion_reason` is |
 | `dup_reason` | str | For a profile standing for a group of linked profiles, ctddump's reasons, `+` joined (`values`, `key+record`); null otherwise, and before ctddump 0.43 |
 | `n_dup_left_out` | i32 | For that profile, how many of its group were left out; null otherwise |
 | `n_obs_dup_copy` | i32 | Levels repeating the pressure, temperature and salinity of an earlier level (ctddump's `obs_dup`, 0.43.1 on) |

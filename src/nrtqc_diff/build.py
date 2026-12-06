@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Tuple
 
 import polars as pl
 
+from nrtqc_diff.classes import PUBLISHED_COLUMNS, class_rules, profile_classes
 from nrtqc_diff.config import REQUIRED_COLUMNS, BuildConfig, DatasetSpec, VariableSpec
 from nrtqc_diff.data_mode import (
     CAST_PASS_COLUMN,
@@ -57,10 +58,10 @@ from nrtqc_diff.flags import (
 from nrtqc_diff.inversions import (
     COUNT_COLUMN,
     INVERSION_REASONS,
+    PUBLISHED_MEASURES,
     REASON_COLUMN,
     RESIDUAL_MIN_LEVELS,
     RESIDUAL_MIN_SHARE,
-    inversion_reasons,
 )
 from nrtqc_diff.linked import (
     BAD_VALUE_COLUMN,
@@ -88,7 +89,7 @@ from nrtqc_diff.linked import (
 #: columns, file names or catalog fields, and a deploy carrying data from
 #: before that change stops instead of rendering a site against files that no
 #: longer match. `scripts/data_release.py` is what compares the two.
-DATA_FORMAT: int = 9
+DATA_FORMAT: int = 10
 
 #: The published profile column naming the variables whose flags put the
 #: profile in estimated delayed mode, comma separated, or null.
@@ -127,6 +128,14 @@ MARK_COLUMNS: Tuple[str, ...] = (
 #: ctddump's source order columns (0.42 on), copied to the observation files.
 SOURCE_ORDER_COLUMNS: Tuple[str, ...] = ("src_profile_no", "src_observation_no")
 
+#: The density inversion columns of a published profile
+#: (:func:`_with_classes`).
+INVERSION_COLUMNS: List[str] = [
+    REASON_COLUMN,
+    COUNT_COLUMN,
+    *PUBLISHED_MEASURES.values(),
+]
+
 #: The per-profile column saying whether the trimming rule keeps it. Internal
 #: to the build: it is dropped before ``profiles.parquet`` is written.
 KEEP_COLUMN: str = "_keep"
@@ -160,10 +169,10 @@ def build_site_data(config: BuildConfig, verbose: bool = False) -> Dict[str, Any
         summary = _with_left_out(_profile_summary(scan, spec, config), links)
         kept = summary.filter(pl.col(KEEP_COLUMN))
         if verbose:
-            print(f"[nrtqc-diff] {spec.id}: naming density inversion reasons")
+            print(f"[nrtqc-diff] {spec.id}: classifying the profiles")
         # The raw scan: the pass reads it in slices and applies the
-        # missing-value rule to each; its candidates are compared profiles.
-        kept = _with_inversion_reasons(raw, kept, spec, config)
+        # missing-value rule to each; its candidates are the kept profiles.
+        kept = _with_classes(raw, kept, spec, config)
 
         profiles = _profile_frame(kept, spec, config)
         profile_frames.append(profiles)
@@ -496,50 +505,55 @@ def _missing_counts(summary: pl.DataFrame, config: BuildConfig) -> Dict[str, int
     return counts
 
 
-def _with_inversion_reasons(
+def _with_classes(
     scan: pl.LazyFrame, kept: pl.DataFrame, spec: DatasetSpec, config: BuildConfig
 ) -> pl.DataFrame:
     """
-    ``kept`` with :data:`~nrtqc_diff.inversions.REASON_COLUMN` and
-    :data:`~nrtqc_diff.inversions.COUNT_COLUMN`: why nrtqclib alone flags
-    density inversions on the profile (:mod:`nrtqc_diff.inversions`), and
-    how many it finds, for a profile at sea that ctddump does not mark as
-    merged passes or an upcast; null otherwise, and for an input without
-    the density inversion flags or without temperature and salinity.
+    ``kept`` with why each side alone flags levels of the profile
+    (:data:`~nrtqc_diff.classes.PUBLISHED_COLUMNS`, from
+    :mod:`nrtqc_diff.classes`), and :data:`INVERSION_COLUMNS`: why
+    nrtqclib alone flags density inversions on it (:mod:`nrtqc_diff.inversions`),
+    how many it finds, and the counts the residual is decided on, for a
+    profile at sea that ctddump does not mark as merged passes or an upcast;
+    null otherwise, and for an input without the density inversion flags or
+    without temperature and salinity.
 
-    :param scan: The dataset's scan.
+    :param scan: The dataset's scan, as nrtqclib wrote it.
     :param kept: The profiles the trimming rule keeps.
     :param spec: The dataset being built.
     :param config: The build configuration.
     """
-    names = [v.name for v in config.variables]
-    reasons = None
-    if "temp" in names and "psal" in names:
-        candidates = kept.filter(~pl.col("data_mode").is_in([LAND, MIXED, UP])).select(
-            PROFILE_KEYS
-        )
-        reasons = inversion_reasons(
-            scan,
-            candidates,
-            config.variable("temp"),
-            config.inversion_platforms,
-            config.inversion_profiles.get(spec.id),
-        )
-    if reasons is None or not reasons.height:
+    classified = profile_classes(
+        scan,
+        kept.select(PROFILE_KEYS),
+        config.variables,
+        config.classes.platforms,
+        config.classes.profiles.get(spec.id),
+        config.classes.rules,
+    )
+    columns = PUBLISHED_COLUMNS + INVERSION_COLUMNS
+    if not classified.height:
         return kept.with_columns(
-            pl.lit(None, dtype=pl.Utf8).alias(REASON_COLUMN),
-            pl.lit(None, dtype=pl.Int32).alias(COUNT_COLUMN),
+            pl.lit(None, dtype=pl.Int32 if name.startswith("n_") else pl.Utf8).alias(
+                name
+            )
+            for name in columns
         )
-    dtype = kept.schema["profile_no"]
-    return kept.join(
-        reasons.select(
-            pl.col("platform_code").cast(kept.schema["platform_code"]),
-            pl.col("profile_no").cast(dtype),
-            REASON_COLUMN,
-            COUNT_COLUMN,
-        ),
-        on=PROFILE_KEYS,
-        how="left",
+    found = classified.select(
+        pl.col("platform_code").cast(kept.schema["platform_code"]),
+        pl.col("profile_no").cast(kept.schema["profile_no"]),
+        *PUBLISHED_COLUMNS,
+        REASON_COLUMN,
+        pl.col(COUNT_COLUMN).cast(pl.Int32),
+        *[pl.col(k).cast(pl.Int32).alias(v) for k, v in PUBLISHED_MEASURES.items()],
+    )
+    joined = kept.join(found, on=PROFILE_KEYS, how="left")
+    reasoned = (
+        ~pl.col("data_mode").is_in([LAND, MIXED, UP])
+        & pl.col(REASON_COLUMN).is_not_null()
+    )
+    return joined.with_columns(
+        pl.when(reasoned).then(pl.col(name)).alias(name) for name in INVERSION_COLUMNS
     )
 
 
@@ -689,9 +703,10 @@ def _profile_frame(
     profile with several passes, the tests that found them (null before
     ctddump 0.41); ``pass_severity`` and ``pass_reason`` whether the file's
     direction marks describe those passes (null before 0.42, and for a
-    profile ctddump finds nothing to say about). ``inversion_reason`` and
-    ``n_inversions`` say why nrtqclib alone flags density inversions on it
-    (:func:`_with_inversion_reasons`). From ctddump 0.43 on,
+    profile ctddump finds nothing to say about). The class columns say why
+    each side alone flags levels of it, and :data:`INVERSION_COLUMNS` why
+    nrtqclib alone flags density inversions on it (:func:`_with_classes`).
+    From ctddump 0.43 on,
     :data:`MARK_COLUMNS` say how the profile is linked to others and how
     many of its group were left out, and count its repeated levels and the
     levels that held Sea-Bird's bad value (:mod:`nrtqc_diff.linked`).
@@ -731,7 +746,8 @@ def _profile_frame(
             + present
             + ["data_mode", ESTIMATED_COLUMN]
             + list(PASS_COLUMNS)
-            + [REASON_COLUMN, COUNT_COLUMN]
+            + PUBLISHED_COLUMNS
+            + INVERSION_COLUMNS
             + [column for column in MARK_COLUMNS if column in kept.columns]
             + ["n_obs", "n_obs_delayed", "n_obs_unknown", "n_disagree"]
             + [
@@ -823,9 +839,16 @@ def _catalog(config: BuildConfig, entries: List[Dict[str, Any]]) -> Dict[str, An
             "pass_reason_column": PASS_REASON_COLUMN,
             "pass_reasons": PASS_REASONS,
         },
+        "classes": {
+            key: value
+            for key, value in class_rules(config.classes).items()
+            if key != "labels"
+        },
         "inversions": {
             "reason_column": REASON_COLUMN,
             "count_column": COUNT_COLUMN,
+            "good_column": PUBLISHED_MEASURES["n_good"],
+            "flagged_column": PUBLISHED_MEASURES["n_flagged"],
             "reasons": INVERSION_REASONS,
             "residual_min_levels": RESIDUAL_MIN_LEVELS,
             "residual_min_share": RESIDUAL_MIN_SHARE,

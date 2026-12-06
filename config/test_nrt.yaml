@@ -102,13 +102,19 @@ analyses:
   estimated_delayed:
     sensitivity: [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
 
-# Density inversions nrtqclib alone flags get a reason from the values (see
-# src/nrtqc_diff/inversions.py and docs/ANALYSES.md). These are named after
-# looking at them, and come before the rules: broken values the producer
-# flags good (OCL0077's salinity falls to 29 at depth, TOP-1:3 reads 500 °C,
-# ITP-6:558 has salinity 25 at 200 dbar). `profiles` is per dataset, since
-# profile numbers are.
-inversions:
+# Every published profile gets a class per side: why nrtqclib alone, and why
+# the producer alone, flags levels of it; the density inversions nrtqclib
+# alone flags get a reason from the same measures (src/nrtqc_diff/classes.py,
+# src/nrtqc_diff/inversions.py and docs/ANALYSES.md). The platforms and
+# profiles named here were found by looking at them, and come before the
+# rules: broken values the producer flags good (OCL0077's salinity falls to
+# 29 at depth, TOP-1:3 reads 500 °C, ITP-6:558 has salinity 25 at 200 dbar).
+# `profiles` is per dataset, since profile numbers are. `labels` are the
+# profiles labelled by eye that `nrtqc-diff analyse` checks the classes
+# against. `thresholds` may set any field of ClassRules
+# (src/nrtqc_diff/config.py); left out, as here, the defaults hold.
+classes:
+  labels: profile_labels.tsv
   platforms:
     OCL0077: broken_values
   profiles:

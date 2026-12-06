@@ -131,13 +131,18 @@ uv run python scripts/data_release.py publish data-2026-11-09 --dry-run
 uv run python scripts/data_release.py publish data-2026-11-09
 ```
 
-Before publishing, read the line `analyse` prints about the density
-inversion residual ("N profiles, M to review"). The profiles to review are
-where merged passes ctddump did not find would be, so a jump in that number
-from the last release (a new ctddump version, a new batch) means looking at
-`inversions_review` on the Merged passes page, and plotting a sample, before
-the data goes out. See
-[`ANALYSES.md`](ANALYSES.md#density-inversion-reasons).
+`analyse` reads the profiles the build just wrote, so the two run in this
+order, with the same configuration.
+
+Before publishing, read the lines `analyse` prints about the density
+inversion residual ("N profiles, M to review") and each side's unexplained
+levels per dataset. The profiles to review are where merged passes ctddump
+did not find would be, so a jump in that number from the last release (a
+new ctddump version, a new batch) means looking at `inversions_review` on
+the Merged passes page, and plotting a sample, before the data goes out. A
+jump in the unexplained share means the same for the `classes` table. See
+[`ANALYSES.md`](ANALYSES.md#density-inversion-reasons) and
+[Profile classes](ANALYSES.md#profile-classes).
 
 That creates the release if it is not there and uploads what the build wrote,
 with a `manifest.json` recording the sizes. The analysis tables and figures

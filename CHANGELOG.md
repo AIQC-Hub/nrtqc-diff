@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Profile classes** (`data_format` 10, `analyses_format` 21): every
+  published profile gets a class per side, saying why nrtqclib alone
+  (`nrtqclib_class`) and why the producer alone (`original_class`) flags
+  levels of it, by the first rule that holds: broken values named in the
+  configuration, the other variable bad at those levels, merged passes,
+  an upcast, density falling with depth, pressure problems, repeated
+  levels, nrtqclib's regional or global range, the whole profile, values
+  stored to 0.1, sparse levels, the surface or bottom only, flagged
+  probably bad, failing within the products' own margin, density
+  inversions in steep gradients, within reach of nrtqclib's spike or
+  gradient test, a few isolated levels, or unexplained. With them
+  `nrtqclib_test` (the test behind most of nrtqclib's one-sided levels),
+  `merged_by` (what shows merged passes: ctddump's mark, its branch and
+  pressure density measures by thresholds of our own, or nrtqclib's flags
+  flipping from level to level) and `profile_tags` (every issue found).
+  No flag changes. `nrtqc-diff analyse` writes `classes`, `classes_tags`,
+  `classes_platforms`, and `classes_labelled` and `classes_validation`
+  against the 234 profiles labelled by eye, now in
+  `config/profile_labels.tsv`, and prints each side's unexplained share.
+- **A `classes` section in the configuration**: the named platforms and
+  profiles, the labels file, and any threshold of the rules
+  (`ClassRules`). The `inversions` section is still read.
+- **`nrtqc-diff analyse -d`** reads a build written elsewhere.
+- **The classes on the site**: the profile facts name both sides' classes,
+  with the test behind nrtqclib's or what showed merged passes, and the
+  other issues found; the dashboard's sidebar lists the profiles of one
+  class ("Why they differ"); a new Analyses page, "Why the flags differ",
+  has the rules, each class's share per product (`classes.R`), the
+  issues found together, the platforms behind a class and the labelled
+  profiles.
+
+### Changed
+
+- **`nrtqc-diff analyse` reads the published profiles**, so it runs after
+  `nrtqc-diff build` with the same configuration, and stops on a build of
+  another `data_format`. Its own density inversion pass is gone.
+- **The density inversion reasons are decided in the classes' pass**, one
+  pass per dataset in the build. The density fall now leaves out the
+  levels both sides flag. `profiles.parquet` carries `n_good_temp` and
+  `n_inversion_flagged`, which the residual is decided on, and
+  `inversions_review_profiles` carries the profile's class, `merged_by`
+  and tags in place of three of its measures.
+
 ## [0.24.0] - 2026-12-04
 
 ### Added

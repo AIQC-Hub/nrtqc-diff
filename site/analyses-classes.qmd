@@ -1,0 +1,246 @@
+---
+title: "Why the flags differ"
+format:
+  html:
+    page-layout: full
+execute:
+  echo: false
+---
+
+A profile where the two sides disagree usually disagrees for one reason, and
+the reason is often not a test at all: two passes merged into one profile, a
+broken sensor, or values stored too coarsely for nrtqclib's thresholds.
+nrtqc-diff gives every published profile a class per side, by the first of
+the rules below that holds: why nrtqclib alone flags levels of it, and why
+the original alone does. The two sides get a class each because on the same
+profile their flags often have different reasons. No flag is changed: a
+class explains a difference in the comparison, it does not remove it.
+
+"One-sided levels" are a side's levels in the categories "nrtqclib only" or
+"Original only", counted per variable, and "most" is at least half of them.
+On the dashboard, a profile's facts give both of its classes, and the
+sidebar's "Why they differ" lists the profiles of one class.
+
+```{ojs}
+//| output: false
+app = import(new URL("assets/js/app.js", document.baseURI).href)
+meta = app.loadAnalyses()
+name = (id) => app.datasetName(meta, id)
+byDataset = (a, b) => app.datasetOrder(meta, a.dataset_id) - app.datasetOrder(meta, b.dataset_id)
+// Every table here is read whole: at most twenty rows, and a class or a
+// label cut off below the fold reads as missing.
+table = (rows, columns) => {
+  const box = app.analysisTable(rows, columns);
+  box.classList.add("nq-full");
+  return box;
+}
+rules = meta?.rules?.classes ?? {}
+classOrder = Object.keys(rules.classes ?? {})
+className = (key) => (key ? rules.names?.[key] ?? key : "")
+classWords = (key) => rules.classes?.[key] ?? key
+sides = [
+  { key: "nrtqclib", label: "nrtqclib only", who: "nrtqclib" },
+  { key: "original", label: "Original only", who: "the original" }
+]
+sideLabel = (key) => sides.find((side) => side.key === key)?.label ?? key
+checkName = (item) => (item ? app.checkLabel(item) : "")
+tagWords = (value) =>
+  value ? String(value).split("+").map((tag) => rules.tags?.[tag] ?? tag).join("; ") : "none"
+products = meta ? meta.datasets.map((dataset) => dataset.id) : []
+```
+
+```{ojs}
+meta === null ? app.analysesMissing() : html``
+```
+
+## The rules
+
+In the order they apply; the first that holds gives the class. A class one
+side cannot be given is marked with the side it belongs to: nrtqclib's
+regional range, for example, is not a reason the original flags anything.
+The thresholds are nrtqc-diff's own, set by looking at twelve profiles per
+class, side and product, and against the profiles labelled by eye
+(below). The branch and pressure density measures are ctddump's, read
+with thresholds below ctddump's own, and needing both signs together where
+ctddump needs one. The thresholds are set in the `classes` section of the
+configuration, and `docs/ANALYSES.md` lists them.
+
+```{ojs}
+meta ? table(
+  classOrder.map((key) => ({ key, side: rules.one_side?.[key] ?? null })),
+  [
+    { key: "key", label: "Class", align: "left", format: className },
+    { key: "side", label: "Side", align: "left", format: (value) => (value ? sideLabel(value) : "Both") },
+    { key: "words", label: "What it means", align: "left", wrap: true, render: (_, row) => document.createTextNode(classWords(row.key)) }
+  ]
+) : html``
+```
+
+## How much each class explains
+
+```{ojs}
+meta ? app.analysisFigure(
+  "classes_shares",
+  "Each class's share of the levels a side alone flags, per product: at the top the levels only nrtqclib flags, below those only the original flags, each with the classes that side can be given. A product's column adds up to 100% on each side; a blank cell is a class with no level in that product.",
+  "Two heat tables, one above the other, of the share of one-sided levels by class and product."
+) : html``
+```
+
+The table gives one product at a time, both sides, with the profiles and
+the levels behind each class. For nrtqclib's side, "Mostly" is the test
+behind most of the class's levels.
+
+```{ojs}
+classes = meta ? app.loadAnalysisTable("classes") : null
+viewof classProduct = meta && classes
+  ? Inputs.select(products.filter((id) => classes.some((row) => row.dataset_id === id)), { label: "Product", format: name })
+  : html``
+```
+
+```{ojs}
+classRows = (side) => {
+  const mine = (classes ?? []).filter((row) => row.dataset_id === classProduct && row.side === side);
+  const total = mine.reduce((sum, row) => sum + row.n_levels, 0);
+  return classOrder
+    .map((key) => {
+      const rows = mine.filter((row) => row.class === key);
+      if (rows.length === 0) return null;
+      const sum = (field) => rows.reduce((s, row) => s + (row[field] ?? 0), 0);
+      const top = rows
+        .filter((row) => row.test)
+        .sort((a, b) => b.n_levels - a.n_levels)[0];
+      return {
+        key,
+        n_profiles: sum("n_profiles"),
+        n_levels_temp: sum("n_levels_temp"),
+        n_levels_psal: sum("n_levels_psal"),
+        n_levels: sum("n_levels"),
+        share: app.formatSmallShare(sum("n_levels"), total),
+        test: side === "nrtqclib" && top ? top.test : null
+      };
+    })
+    .filter(Boolean);
+}
+classColumns = (side) => [
+  { key: "key", label: "Class", align: "left", format: className },
+  { key: "n_profiles", label: "Profiles" },
+  { key: "n_levels_temp", label: "Temperature levels" },
+  { key: "n_levels_psal", label: "Salinity levels" },
+  { key: "share", label: "Share", title: "Share of the levels this side alone flags in the product", format: (value) => value },
+  ...(side === "nrtqclib"
+    ? [{ key: "test", label: "Mostly", align: "left", title: "The nrtqclib test behind most of the class's levels", format: checkName }]
+    : [])
+]
+```
+
+```{ojs}
+meta && classes ? html`<h4>nrtqclib only</h4>${table(classRows("nrtqclib"), classColumns("nrtqclib"))}` : html``
+```
+
+```{ojs}
+meta && classes ? html`<h4>Original only</h4>${table(classRows("original"), classColumns("original"))}` : html``
+```
+
+## What is found together
+
+A profile can hold more than one issue: merged passes in a profile stored
+to 0.1, or a profile that is upside down and linked to another record of
+the same cast. The class names the first rule that holds; the issues are
+every one found, whatever the class. The commonest sets in the product
+chosen above, with the levels each side alone flags on those profiles.
+
+```{ojs}
+tags = meta ? app.loadAnalysisTable("classes_tags") : null
+meta && tags ? table(
+  tags
+    .filter((row) => row.dataset_id === classProduct)
+    .sort((a, b) => b.n_profiles - a.n_profiles)
+    .slice(0, 15),
+  [
+    { key: "profile_tags", label: "Issues found", align: "left", wrap: true, format: tagWords },
+    { key: "n_profiles", label: "Profiles" },
+    { key: "n_levels_nrtqclib", label: "nrtqclib only levels" },
+    { key: "n_levels_original", label: "Original only levels" }
+  ]
+) : html``
+```
+
+## The platforms behind a class
+
+A class is often one or two platforms. The ten platforms with the most
+profiles in a class, for the product chosen above.
+
+```{ojs}
+platforms = meta ? app.loadAnalysisTable("classes_platforms") : null
+platformChoices = sides.flatMap((side) =>
+  classOrder
+    .filter((key) => !rules.one_side?.[key] || rules.one_side[key] === side.key)
+    .map((key) => ({ side: side.key, key, label: `${side.label}: ${className(key)}` }))
+)
+viewof platformClass = meta && platforms
+  ? Inputs.select(platformChoices, { label: "Class", format: (choice) => choice.label })
+  : html``
+```
+
+```{ojs}
+meta && platforms ? table(
+  platforms
+    .filter((row) => row.dataset_id === classProduct && row.side === platformClass.side && row.class === platformClass.key)
+    .sort((a, b) => b.n_profiles - a.n_profiles),
+  [
+    { key: "platform_code", label: "Platform", align: "left", format: (value) => value },
+    { key: "n_profiles", label: "Profiles" },
+    { key: "n_levels", label: "Levels", title: "Levels the side alone flags on the platform's profiles of this class" },
+    { key: "share_profiles", label: "Of the class", title: "Share of the class's profiles in this product", format: (value) => app.formatSmallShare(value, 1) }
+  ]
+) : html``
+```
+
+## Against the profiles labelled by eye
+
+The rules were checked against the profiles labelled by eye while the
+merged passes were reviewed, in `config/profile_labels.tsv`: profile ids and
+labels only. A label is matched on its product, platform, time and file
+name, since profile numbers change between ctddump runs, and a record
+ctddump now splits matches several published profiles, so the counts are
+profiles. "Not published" is a labelled profile neither side flags a level
+of, which the build leaves out; "none" is one the side flags nothing of on
+its own.
+
+```{ojs}
+validation = meta ? app.loadAnalysisTable("classes_validation") : null
+labelOrder = Object.keys(rules.labels ?? {})
+listClasses = (rows) =>
+  rows
+    .sort((a, b) => b.n_profiles - a.n_profiles)
+    .map((row) => `${row.class === "not_published" ? "Not published" : row.class ? className(row.class) : "none"} ${row.n_profiles}`)
+    .join(", ")
+meta && validation ? table(
+  [...new Set(validation.map((row) => String(row.label)))]
+    .sort((a, b) => labelOrder.indexOf(a) - labelOrder.indexOf(b))
+    .map((label) => {
+      const mine = validation.filter((row) => String(row.label) === label);
+      const side = (key) => mine.filter((row) => row.side === key);
+      return {
+        label,
+        words: rules.labels?.[label] ?? "",
+        n: side("nrtqclib").reduce((sum, row) => sum + row.n_profiles, 0),
+        nrtqclib: listClasses(side("nrtqclib")),
+        original: listClasses(side("original"))
+      };
+    }),
+  [
+    { key: "label", label: "Label", align: "left", format: (value) => value },
+    { key: "words", label: "Labelled as", align: "left", wrap: true, format: (value) => value },
+    { key: "n", label: "Profiles" },
+    { key: "nrtqclib", label: "nrtqclib only", align: "left", wrap: true, format: (value) => value },
+    { key: "original", label: "Original only", align: "left", wrap: true, format: (value) => value }
+  ]
+) : html``
+```
+
+Merges labelled by eye come out as merged passes, values stored to 0.1 as
+stored to 0.1 or merged passes, sparse profiles as sparse levels, upside
+down ones as density falls and broken sensors as broken values. Single
+casts labelled as inversions at sharp gradients come out mostly as at a
+steep gradient or near the threshold, and few stay unexplained.
