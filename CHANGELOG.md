@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.25.0] - 2026-12-06
+
 ### Added
 
 - **Profile classes** (`data_format` 10, `analyses_format` 21): every
