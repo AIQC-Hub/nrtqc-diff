@@ -165,6 +165,42 @@ meta && tags ? table(
 ) : html``
 ```
 
+## Issues of the profile itself
+
+The classes cover only the profiles a side flags a level of. An issue of
+the profile as a whole, such as two passes merged into one or a position on
+land, can be there whatever the flags say, so these counts take every
+compared profile of the product chosen above, flagged or not, and say how
+the flags treat the profiles that have the issue. "No level flagged" means
+neither the original nor nrtqclib flags any level of the profile: both QC
+systems pass it whole. Sparse levels are not counted: a float sampling
+every 10 dbar samples as designed.
+
+```{ojs}
+issueRules = meta?.rules?.issues ?? {}
+issueName = (key) => (key === "any" ? "Any of these" : issueRules.names?.[key] ?? key)
+issues = meta ? app.loadAnalysisTable("profile_issues") : null
+meta && issues ? table(
+  issues.filter((row) => row.dataset_id === classProduct),
+  [
+    { key: "issue", label: "Issue", align: "left", format: issueName },
+    { key: "n_profiles", label: "Profiles", title: "Compared profiles with the issue" },
+    { key: "share", label: "Of the product", title: "Share of the product's compared profiles", format: (value) => app.formatSmallShare(value, 1) },
+    { key: "n_neither", label: "No level flagged", title: "Neither side flags any level of the profile" },
+    { key: "share_neither", label: "Share", title: "Share of the profiles with the issue that no side flags a level of", format: (value) => (value === null ? "" : app.formatSmallShare(value, 1)) },
+    { key: "n_original_only", label: "Original only", title: "Only the original flags levels of the profile" },
+    { key: "n_nrtqclib_only", label: "nrtqclib only", title: "Only nrtqclib flags levels of the profile" },
+    { key: "n_both", label: "Both", title: "Both sides flag levels of the profile" }
+  ]
+) : html``
+```
+
+`profile_issue_examples` lists, per product and issue, the profiles with
+the most of it (the most repeated levels, the largest density fall, and so
+on): three no side flags a level of, and three some side does. Those no
+side flags are not published, so they carry no profile id; they are found
+by platform, profile number and time.
+
 ## The platforms behind a class
 
 A class is often one or two platforms. The ten platforms with the most

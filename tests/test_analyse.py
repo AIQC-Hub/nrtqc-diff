@@ -1386,6 +1386,22 @@ def test_the_classes_are_read_from_the_build(analysed):
     assert set(classes["side"]) <= {"nrtqclib", "original"}
 
 
+def test_the_profile_issues_count_every_compared_profile(analysed):
+    issues = table(analysed, "profile_issues")
+    meta = json.loads((analysed / "meta.json").read_text(encoding="utf-8"))
+    assert set(meta["rules"]["issues"]["issues"]) < set(issues["issue"])
+    assert issues["n_compared"].n_unique() == 1
+    assert issues["n_compared"][0] == len(CASES)
+    for row in issues.iter_rows(named=True):
+        flagged = (
+            row["n_neither"]
+            + row["n_original_only"]
+            + row["n_nrtqclib_only"]
+            + row["n_both"]
+        )
+        assert flagged == row["n_profiles"]
+
+
 def test_report_folders_follow_symbolic_links(tmp_path):
     """``link/../reports`` means beside where the link points."""
     target = tmp_path / "elsewhere" / "batch"
