@@ -111,6 +111,13 @@ def _cases():
         "branches_temp_switch": 0.5,
     }
     dense = {"pres_density_ratio": 2.0, "pres_irregularity": 0.6}
+    # Weakly stratified, with three dips in salinity: each makes the
+    # density fall by about 0.008 kg/m³ over one dbar, well under
+    # nrtqclib's 0.03.
+    dips = [10, 20, 30]
+    dipped = [34.0 + 0.002 * i - (0.012 if i in dips else 0.0) for i in range(N)]
+    pairs = [i for k in dips for i in (k - 1, k)]
+    small = {"temp": 5.0, "psal": dipped}
     return {
         # Two salinity tracks 0.3 apart, every other level nrtqclib flags
         # for density inversion: LCLJ:1145's signature.
@@ -239,6 +246,28 @@ def _cases():
             temp_qc_spike=_flagged([30]),
         ),
         "OCL0077": _profile("OCL0077", temp_qc=_flagged([4], "4", "1")),
+        # The producer flags both levels of every small inversion: DBFP's
+        # signature. Six levels would be isolated, and flagged 3, probably
+        # bad, but the inversions explain them first.
+        "SMALLINV": _profile(
+            "SMALLINV",
+            **small,
+            temp_qc=_flagged(pairs, "4", "1"),
+            psal_qc=_flagged(pairs, "4", "1"),
+        ),
+        "SMALLINV3": _profile(
+            "SMALLINV3",
+            **small,
+            temp_qc=_flagged(pairs, "3", "1"),
+            psal_qc=_flagged(pairs, "3", "1"),
+        ),
+        # Only one of the three: the flags do not pick the inversions out.
+        "SOMEINV": _profile(
+            "SOMEINV",
+            **small,
+            temp_qc=_flagged([9, 10], "4", "1"),
+            psal_qc=_flagged([9, 10], "4", "1"),
+        ),
     }
 
 
@@ -287,6 +316,9 @@ def classes():
         ("BRANCHDENSE", "merged_passes", None),
         ("REGIONWHOLE", "regional_range", None),
         ("TOPSPIKE", "isolated", None),
+        ("SMALLINV", None, "small_inversions"),
+        ("SMALLINV3", None, "small_inversions"),
+        ("SOMEINV", None, "isolated"),
     ],
 )
 def test_each_rule(classes, platform, nrtqclib, original):
@@ -363,9 +395,15 @@ def test_the_labelled_profiles_are_in_the_configuration():
 
 def test_thresholds_set_in_the_configuration_reach_the_rules():
     changed = _classes(
-        rules=ClassRules(isolated_max=0, steep_temp=100.0, steep_psal=100.0)
+        rules=ClassRules(
+            isolated_max=0, steep_temp=100.0, steep_psal=100.0, small_min=0.01
+        )
     )
     assert changed["SPIKE"][NRTQCLIB_CLASS_COLUMN] == "unexplained"
+    assert changed["SMALLINV"][ORIGINAL_CLASS_COLUMN] == "unexplained"
+    assert changed["SOMEINV"][ORIGINAL_CLASS_COLUMN] == "unexplained"
+    loose = _classes(rules=ClassRules(small_good_max=0.2))
+    assert loose["SOMEINV"][ORIGINAL_CLASS_COLUMN] == "small_inversions"
     assert changed["STEEP"][NRTQCLIB_CLASS_COLUMN] != "at_gradient"
 
 

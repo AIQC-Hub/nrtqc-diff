@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.0] - 2026-12-06
+
+### Added
+
+- **A producer-side class, "Small inversions"** (`small_inversions`): most
+  of the producer's one-sided levels sit on a density inversion of at
+  least 0.0045 kg/m³ per dbar to the level above or below, and at most 5%
+  of the levels both sides call good do. In the global NRT products and
+  CORA, mostly on ship CTDs, the producer flags both levels of every
+  inversion from about 0.005 kg/m³ per dbar, whatever the level spacing,
+  where nrtqclib's test needs 0.03 kg/m³ between levels. The rule comes
+  after "Surface or bottom" and before "Probably bad", so it takes
+  profiles from "Probably bad" and "Isolated levels" as well as from
+  "Unexplained". Its two thresholds are `small_min` and `small_good_max`
+  in the `classes` section. No format changes: the class is a new value
+  of `original_class`, and `meta.json` lists it under `rules.classes`.
+
 ## [0.25.0] - 2026-12-06
 
 ### Added
