@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Every analysis table comes out in the same row order every run.** Ten
+  tables (`classes`, `depth_land_original`, `dm_estimated_platforms`,
+  `dm_share_hist`, `items_combinations`, `items_cube`, `items_status`,
+  `linked_profiles`, `passes_items`, `passes_status`) held the same values
+  from run to run but not always in the same order, since a grouping or a
+  sort with ties leaves the order open. Each is now sorted on what matters
+  to a reader and then on every other column, so two runs of the same batch
+  give byte-identical files. The pages and figures sort for themselves, so
+  nothing they show changes.
+- **"Issues of the profile itself" shows small shares as they are.** The
+  page formatted the table's shares, already rounded to four decimals, so
+  95 of 294,954 profiles read 0.030% rather than 0.032%. Both shares are
+  now worked out from the counts.
+- **The 0.26.1 entry below understated what it fixed.** The number of
+  pairs moved by a few, but which copy of a cast was paired moved far
+  more: in Mediterranean NRT global the pairs holding the same levels went
+  from 66,444 (`data-2026-12-06`) and 66,375 (`data-2026-12-07`) to
+  71,858, out of about 73,820 pairs each time, and `cora_pairs` and
+  `cora_flags` moved with them. The ties between copies were the whole
+  cause: the old code with the new tie-break alone gives the same 71,858.
+  Which tied copy is chosen decides between 60,875 and 71,898 pairs with
+  the same levels; the lowest platform code and profile number comes
+  within 40 of the most.
+
 ## [0.27.0] - 2026-12-06
 
 ### Added

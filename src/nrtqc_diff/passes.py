@@ -36,6 +36,7 @@ from nrtqc_diff.flags import (
     original_flag,
     status_predicates,
 )
+from nrtqc_diff.order import settled
 
 #: ctddump's per-profile pass marks, in the order the tables show them.
 CAST_PASSES: List[str] = ["down", UP, MIXED]
@@ -432,9 +433,13 @@ def pass_flag_tables(
                 )
     tables = {}
     if status_rows:
-        tables["passes_status"] = pl.DataFrame(status_rows).select(labels + [pl.all()])
+        tables["passes_status"] = settled(
+            pl.DataFrame(status_rows).select(labels + [pl.all()])
+        )
     if item_rows:
-        tables["passes_items"] = pl.DataFrame(item_rows).select(labels + [pl.all()])
+        tables["passes_items"] = settled(
+            pl.DataFrame(item_rows).select(labels + [pl.all()])
+        )
     return tables
 
 

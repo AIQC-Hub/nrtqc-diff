@@ -109,6 +109,7 @@ from nrtqc_diff.inversions import (
     with_sigma0,
 )
 from nrtqc_diff.linked import N_OBS_DUP_COPY_COLUMN, N_OBS_DUP_PRES_COLUMN
+from nrtqc_diff.order import settled
 
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
 
@@ -1139,8 +1140,10 @@ def class_tables(
         return {}
     order = {key: i for i, key in enumerate(CLASSES)}
     rank = pl.col("class").replace_strict(order, return_dtype=pl.Int32)
-    by_class = pl.concat(parts, how="diagonal_relaxed").sort(
-        ["dataset_id", "side", rank, "n_levels"], descending=[False, False, False, True]
+    by_class = settled(
+        pl.concat(parts, how="diagonal_relaxed"),
+        ["dataset_id", "side", rank, "n_levels"],
+        descending=[False, False, False, True],
     )
     nrtqclib, original = (_levels(side, variables) for side in SIDES)
     tags = (
