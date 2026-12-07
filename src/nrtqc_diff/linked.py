@@ -27,6 +27,7 @@ from typing import Dict, List, Optional
 import polars as pl
 
 from nrtqc_diff.config import VariableSpec
+from nrtqc_diff.order import settled
 
 IS_DUP_COLUMN: str = "is_dup"
 DUP_KEEP_COLUMN: str = "dup_keep"
@@ -274,7 +275,7 @@ def linked_table(links: pl.DataFrame, labels: List[pl.Expr]) -> pl.DataFrame:
             pl.col("n_obs").filter(~keep).sum().cast(pl.Int64).alias("n_obs_left_out"),
             pl.col(DUP_GROUP_COLUMN).n_unique().cast(pl.Int64).alias("n_groups"),
         )
-        .sort("n_linked", descending=True)
+        .pipe(settled, ["n_linked"], descending=True)
     )
     return _labelled(table, labels)
 

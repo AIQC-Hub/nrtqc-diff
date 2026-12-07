@@ -121,6 +121,7 @@ from nrtqc_diff.linked import (
     prepare,
     repeated_tables,
 )
+from nrtqc_diff.order import settled
 from nrtqc_diff.passes import (
     dive_climb_pairs,
     markpass_measures,
@@ -1557,7 +1558,9 @@ def depth_tables(
             .agg(pl.len().cast(pl.Int64).alias("n_profiles"))
         )
     if classes:
-        tables["depth_land_original"] = pl.concat(classes)
+        tables["depth_land_original"] = settled(
+            pl.concat(classes), keys + ["variable", "original"]
+        )
 
     listed = [
         c
@@ -1846,7 +1849,7 @@ def data_mode_tables(
         )
         .group_by(keys + ["data_mode", "bin_lo", "bin_hi"], maintain_order=True)
         .agg(pl.len().cast(pl.Int64).alias("n_profiles"), pl.col("n_obs").sum())
-        .sort(keys + ["data_mode", "bin_lo"])
+        .pipe(settled, keys + ["data_mode", "bin_lo"])
     )
 
     thresholds = sorted(
@@ -1874,8 +1877,10 @@ def data_mode_tables(
             (pl.col("data_mode") == DELAYED).sum().cast(pl.Int64).alias("n_delayed"),
         )
         .filter(pl.col("n_estimated") > 0)
-        .sort(
-            ["dataset_id", "variable", "n_estimated"], descending=[False, False, True]
+        .pipe(
+            settled,
+            ["dataset_id", "variable", "n_estimated"],
+            descending=[False, False, True],
         )
     )
 
@@ -2391,8 +2396,11 @@ def item_tables_for(
             )
 
     tables = {
-        "items_cube": pl.concat(cubes, how="diagonal_relaxed"),
-        "items_status": pl.concat(status),
+        "items_cube": settled(
+            pl.concat(cubes, how="diagonal_relaxed"),
+            ["dataset_id", "variable", "pres_order"],
+        ),
+        "items_status": settled(pl.concat(status), ["dataset_id", "variable"]),
         "items_depth": pl.concat(depth).sort(["variable", "pres_band", "status"]),
         "items_original_flags": pl.concat(flags).sort(
             ["variable", "original_flag", "nrtqclib_bad"], nulls_last=True
@@ -2406,7 +2414,9 @@ def item_tables_for(
     if by_item:
         tables["items_by_item"] = pl.concat(by_item)
     if combos:
-        tables["items_combinations"] = pl.concat(combos)
+        tables["items_combinations"] = settled(
+            pl.concat(combos), ["dataset_id", "variable", "n_obs"], [False, False, True]
+        )
     return tables
 
 
