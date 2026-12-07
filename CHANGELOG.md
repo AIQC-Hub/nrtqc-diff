@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.1] - 2026-12-07
+
 ### Fixed
 
 - **Every analysis table comes out in the same row order every run.** Ten
