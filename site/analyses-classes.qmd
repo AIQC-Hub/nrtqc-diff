@@ -185,9 +185,9 @@ meta && issues ? table(
   [
     { key: "issue", label: "Issue", align: "left", format: issueName },
     { key: "n_profiles", label: "Profiles", title: "Compared profiles with the issue" },
-    { key: "share", label: "Of the product", title: "Share of the product's compared profiles", format: (value) => app.formatSmallShare(value, 1) },
+    { key: "share", label: "Of the product", title: "Share of the product's compared profiles", format: (_, row) => app.formatSmallShare(row.n_profiles, row.n_compared) },
     { key: "n_neither", label: "No level flagged", title: "Neither side flags any level of the profile" },
-    { key: "share_neither", label: "Share", title: "Share of the profiles with the issue that no side flags a level of", format: (value) => (value === null ? "" : app.formatSmallShare(value, 1)) },
+    { key: "share_neither", label: "Share", title: "Share of the profiles with the issue that no side flags a level of", format: (_, row) => (row.n_profiles ? app.formatSmallShare(row.n_neither, row.n_profiles) : "") },
     { key: "n_original_only", label: "Original only", title: "Only the original flags levels of the profile" },
     { key: "n_nrtqclib_only", label: "nrtqclib only", title: "Only nrtqclib flags levels of the profile" },
     { key: "n_both", label: "Both", title: "Both sides flag levels of the profile" }
