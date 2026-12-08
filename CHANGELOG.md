@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-08
+
 ### Added
 
 - **`profile_issues` has an `other` row** per product, CORA included: the
