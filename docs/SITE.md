@@ -201,8 +201,9 @@ applies. **Linked** names why ctddump links the profile to others it judges
 the same cast (`links.reasons` in the catalog) and how many of the group
 were left out of the comparison; the profile shown is the one that stands
 for the group. **Repeated levels** counts the levels repeating an earlier
-level, all values or the pressure only. **Sea-Bird bad value** counts the
-levels whose source held -9.99e-29, which ctddump sets missing; it is
+level, all values or the pressure only. **Missing values not declared as
+missing** counts the levels whose source held -9.99e-29 (Sea-Bird's marker
+for a bad value) as data, which ctddump sets missing; it is
 marked like a warning, since those levels have no value to plot and count
 as no input flag.
 

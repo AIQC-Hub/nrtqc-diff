@@ -396,6 +396,102 @@ def pressure_order_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     return _concat(frames)
 
 
+#: The kinds of ``checkpres``'s profile list, as the counts of
+#: :func:`pressure_order_direction_table` name them.
+PRESSURE_ORDER_KINDS: Dict[str, str] = {
+    "reversed": "n_reversed",
+    "non_monotonic": "n_non_monotonic",
+}
+
+
+def _stored(first: pl.Expr, last: pl.Expr) -> pl.Expr:
+    """
+    How a record is stored, as ``direction.tsv`` has it (one of
+    :data:`DIRECTION_STORED`): its last pressure deeper than its first, shallower,
+    the same, or no pressure.
+    """
+    return (
+        pl.when(first.is_null() | last.is_null())
+        .then(pl.lit("no_pres"))
+        .when(last > first)
+        .then(pl.lit("down"))
+        .when(last < first)
+        .then(pl.lit("up"))
+        .otherwise(pl.lit("flat"))
+    )
+
+
+def pressure_order_direction_table(config: BuildConfig, reports: str) -> pl.DataFrame:
+    """
+    The records ``checkpres`` counts as reversed or non-monotonic, by their
+    ``DIRECTION`` mark and how they are stored.
+
+    ``convert/checkpres/<stem>.profiles.tsv`` lists every such record with
+    its mark (ctddump 0.39 on) and its first and last pressure, so the
+    counts are over the records ``conversion_pressure_order`` counts, and
+    each dataset's rows add up to its ``n_reversed`` and
+    ``n_non_monotonic`` there. ``stored`` reads the first and last pressure
+    as ``direction_marks`` does: a record stored wholly bottom up is ``up``;
+    a non-monotonic one is ``up`` when it ends shallower than it starts.
+
+    :param config: The build configuration.
+    :param reports: The ctddump ``report`` directory.
+    :return: One row per dataset, ``direction`` (one of
+             :data:`DIRECTION_MARKS`) and ``stored`` (one of
+             :data:`DIRECTION_STORED`), every pair, with ``n_reversed`` and
+             ``n_non_monotonic``; a dataset whose list has no mark is left
+             out.
+    :raises ValueError: If a list has a mark or kind not listed.
+    """
+    grid = pl.DataFrame(
+        {
+            "direction": [d for d in DIRECTION_MARKS for _ in DIRECTION_STORED],
+            "stored": DIRECTION_STORED * len(DIRECTION_MARKS),
+        }
+    )
+    frames = []
+    for spec in _sourced(config):
+        path = os.path.join(
+            reports, "convert", "checkpres", f"{spec.source}.profiles.tsv"
+        )
+        if not os.path.isfile(path):
+            continue
+        table = _read_tsv(path)
+        if "direction" not in table.columns:
+            continue
+        table = table.select(
+            pl.col("kind"),
+            pl.col("direction").fill_null("").str.strip_chars().replace("", "none"),
+            _stored(_number("pres_first"), _number("pres_last")).alias("stored"),
+        )
+        for column, known in (
+            ("direction", DIRECTION_MARKS),
+            ("kind", list(PRESSURE_ORDER_KINDS)),
+        ):
+            unknown = sorted(set(table[column].drop_nulls().to_list()) - set(known))
+            if unknown:
+                raise ValueError(
+                    f"The pressure order list of {spec.id} has {column} "
+                    f"{unknown}; expected one of {known}."
+                )
+        counts = table.group_by("direction", "stored").agg(
+            *[
+                (pl.col("kind") == kind).sum().cast(pl.Int64).alias(name)
+                for kind, name in PRESSURE_ORDER_KINDS.items()
+            ]
+        )
+        frames.append(
+            grid.join(
+                counts, on=["direction", "stored"], how="left", maintain_order="left"
+            )
+            .with_columns(
+                [pl.col(c).fill_null(0) for c in PRESSURE_ORDER_KINDS.values()]
+            )
+            .select(_label_columns(spec) + [pl.all()])
+        )
+    return _concat(frames)
+
+
 #: The dimension that numbers a source file's records (one profile each, as
 #: ``checkpres`` counts them): ``TIME`` in the NRT products, ``N_PROF`` in
 #: CORA. The first one a file's header lists is used.
@@ -2090,6 +2186,9 @@ def report_tables(config: BuildConfig) -> Dict[str, pl.DataFrame]:
         tables["upcast_settings"] = upcast_settings_table(config, spec.ctddump_reports)
         tables["upcast_platforms"] = upcast_platform_table(config, spec.ctddump_reports)
         tables["direction_marks"] = direction_table(config, spec.ctddump_reports)
+        tables["pres_order_direction"] = pressure_order_direction_table(
+            config, spec.ctddump_reports
+        )
         tables["direction_files"] = direction_file_table(config, spec.ctddump_reports)
     if spec is not None and spec.ctddump_headers:
         tables["conversion_file_data_mode"] = header_data_mode_table(

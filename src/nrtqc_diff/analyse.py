@@ -154,7 +154,7 @@ from nrtqc_diff.reports import _label_columns as label_columns
 #: The version of the tables' shape, recorded in ``meta.json``. Raise it with
 #: any change to a table's name or columns, so that a page or an R script
 #: reading an older set can say so instead of drawing the wrong thing.
-ANALYSES_FORMAT: int = 22
+ANALYSES_FORMAT: int = 23
 
 #: The key identifying a profile.
 PROFILE_KEYS: List[str] = ["platform_code", "profile_no"]
@@ -598,6 +598,10 @@ def run_analyses(config: BuildConfig, verbose: bool = False) -> Dict[str, Any]:
         if verbose:
             print("[nrtqc-diff] comparing the flags of the casts paired with CORA")
         tables.update(cora_tables(comparisons, profiles, config, spec))
+
+    examples = example_levels(config, spec)
+    if examples.height:
+        tables["examples_levels"] = examples
 
     regions = region_parameters(config, profiles)
     for region in regions or []:
@@ -4912,6 +4916,137 @@ def region_parameters(
             outside = {i: int(counted.get(i, 0)) for i in ids if i in counted}
         entries.append({**region, "outside": outside})
     return entries
+
+
+#: The columns of ``examples_levels`` besides the dataset's, the
+#: variables' values and flags, in order: which example and record a level
+#: is, where the source file stores it, its marks, and pressure.
+EXAMPLE_COLUMNS: List[str] = [
+    "example_id",
+    "case",
+    "platform_code",
+    "profile_no",
+    "filename",
+    "src_profile_no",
+    "src_observation_no",
+    "observation_no",
+    "direction",
+    "cast_pass",
+    "mixed_by",
+    "bad_value",
+    "pres",
+    "pres_qc",
+]
+
+
+def example_levels(config: BuildConfig, spec: AnalysesSpec) -> pl.DataFrame:
+    """
+    ``examples_levels``: every level of the examples named in
+    ``analyses.examples.levels``, in the order the source file stores them.
+
+    Each example of ``config/examples.tsv`` is a profile as nrtqclib tested
+    it. Its levels are read from nrtqclib's output as written, flags on
+    levels without a value included, and sorted by the source record and
+    the level's index in it (``src_profile_no``, ``src_observation_no``),
+    which is the stored order; ``observation_no`` is the order by pressure
+    the tests saw. ``direction`` is the record's ``DIRECTION`` mark as
+    stored, null where the file has no such variable, and ``cast_pass``
+    ctddump's pass mark.
+
+    :param config: The build configuration.
+    :param spec: The analyses section, naming the list and the examples.
+    :return: One row per level; empty when no example is named.
+    :raises ValueError: If an example named is not in the list, or its
+                        dataset is not configured.
+    """
+    if not spec.examples or not spec.example_levels:
+        return pl.DataFrame()
+    listed = pl.read_csv(spec.examples, separator="\t", infer_schema=False)
+    missing = sorted(set(spec.example_levels) - set(listed["example_id"]))
+    if missing:
+        raise ValueError(
+            f"analyses.examples.levels names {missing}, which "
+            f"{os.path.basename(spec.examples)} does not list."
+        )
+    order = {key: i for i, key in enumerate(spec.example_levels)}
+    wanted = listed.filter(pl.col("example_id").is_in(spec.example_levels)).select(
+        "example_id",
+        "case",
+        "dataset_id",
+        "platform_code",
+        pl.col("profile_no").cast(pl.Int64),
+    )
+    datasets = {d.id: d for d in config.datasets}
+    unknown = sorted(set(wanted["dataset_id"]) - set(datasets))
+    if unknown:
+        raise ValueError(
+            f"analyses.examples.levels names examples of {unknown}, which the "
+            "configuration does not list as datasets."
+        )
+    values = ["pres", *[v.name for v in config.variables if v.name != "pres"]]
+    frames = []
+    for dataset_id in wanted["dataset_id"].unique(maintain_order=True):
+        mine = wanted.filter(pl.col("dataset_id") == dataset_id)
+        dataset = datasets[dataset_id]
+        scan = pl.scan_parquet(dataset.path)
+        names = scan.collect_schema().names()
+        columns = [
+            c
+            for c in [
+                *EXAMPLE_COLUMNS[2:],
+                *values,
+                *[f for v in config.variables for f in (v.flag, v.nrt_flag)],
+            ]
+            if c in names
+        ]
+        found = (
+            scan.filter(
+                pl.col("platform_code")
+                .cast(pl.Utf8)
+                .is_in(mine["platform_code"].unique().to_list())
+            )
+            .select(
+                *[
+                    pl.col(c).cast(pl.Float64).fill_nan(None)
+                    if c in values
+                    else pl.col(c)
+                    for c in dict.fromkeys(columns)
+                ]
+            )
+            .with_columns(
+                pl.col("platform_code").cast(pl.Utf8),
+                pl.col("profile_no").cast(pl.Int64),
+            )
+            .collect()
+            .join(mine, on=PROFILE_KEYS, how="inner")
+        )
+        for row in mine.join(found, on=PROFILE_KEYS, how="anti").iter_rows(named=True):
+            print(
+                f"[nrtqc-diff] warning: example {row['example_id']} "
+                f"({row['platform_code']}:{row['profile_no']}) is not in "
+                f"{dataset_id}'s output",
+                file=sys.stderr,
+            )
+        if found.height:
+            frames.append(found.with_columns(label_columns(dataset)))
+    if not frames:
+        return pl.DataFrame()
+    table = pl.concat(frames, how="diagonal_relaxed")
+    stored = [c for c in ("src_profile_no", "src_observation_no") if c in table.columns]
+    first = ["example_id", "case", *_dataset_columns()]
+    rest = [
+        c
+        for c in [
+            *EXAMPLE_COLUMNS,
+            *[x for v in config.variables for x in (v.name, v.flag, v.nrt_flag)],
+        ]
+        if c in table.columns and c not in first
+    ]
+    return table.sort(
+        pl.col("example_id").replace_strict(order, return_dtype=pl.Int32),
+        *stored,
+        "observation_no",
+    ).select(*first, *dict.fromkeys(rest))
 
 
 def _write(

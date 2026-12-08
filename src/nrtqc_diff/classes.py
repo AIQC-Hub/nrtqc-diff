@@ -250,7 +250,7 @@ TAGS: Dict[str, str] = {
     "sparse_levels": CLASSES["sparse_levels"],
     "pressure_repeats": "levels repeating only the pressure of one above",
     "level_copies": "levels copying one above",
-    "bad_value": "Sea-Bird's bad value, set missing",
+    "bad_value": "Missing values not declared as missing, set missing",
     "linked": "linked to others of the same cast",
 }
 

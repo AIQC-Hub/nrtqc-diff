@@ -140,12 +140,14 @@ def analysed(tmp_path):
     # dropped before nrtqclib ran, so they match nothing.
     (checkpres / "src.profiles.tsv").write_text(
         "filename\tplatform_code\tprofile_no\tprofile_time\tlongitude\tlatitude"
-        "\tkind\tn_obs\n"
-        "PR_CT_NRT\tNRT\t7\t25000.25\t20.0000001\t58.0\tnon_monotonic\t6\n"
-        "PR_CT_NRT\tNRT\t8\t25001.25\t20.0\t58.0\tnon_monotonic\t6\n"
-        "PR_CT_GONE\tGONE\t1\t25000.25\t20.0\t58.0\treversed\t3\n"
+        "\tkind\tdirection\tn_obs\tpres_first\tpres_last\n"
+        "PR_CT_NRT\tNRT\t7\t25000.25\t20.0000001\t58.0\tnon_monotonic\t\t6"
+        "\t1\t50\n"
+        "PR_CT_NRT\tNRT\t8\t25001.25\t20.0\t58.0\tnon_monotonic\tnone\t6"
+        "\t40\t2\n"
+        "PR_CT_GONE\tGONE\t1\t25000.25\t20.0\t58.0\treversed\tA\t3\t30\t1\n"
         # The downcast record kept of X's split cast steps back somewhere.
-        "PR_CT_X\tX\t2\t30000.25\t1.0\t2.0\tnon_monotonic\t5\n",
+        "PR_CT_X\tX\t2\t30000.25\t1.0\t2.0\tnon_monotonic\tD\t5\t1\t50\n",
         encoding="utf-8",
     )
     # ctddump 0.38's full casts. FEW is a cast kept whole; GONE was dropped
@@ -622,6 +624,26 @@ def test_the_direction_marks_are_read(analysed):
     assert marks["platform_code"].to_list() == ["NRT", "X", "X", "X", "X"]
     assert marks["stored"].to_list()[1:3] == ["down", "up"]
     assert set(marks["dataset_id"]) == {"one"}
+
+
+def test_the_pressure_order_list_is_counted_by_direction_mark(analysed):
+    order = table(analysed, "pres_order_direction")
+    # Every mark and stored order, zeros included.
+    assert order.height == 5 * 4
+    rows = {
+        (r["direction"], r["stored"]): (r["n_reversed"], r["n_non_monotonic"])
+        for r in order.iter_rows(named=True)
+        if r["n_reversed"] or r["n_non_monotonic"]
+    }
+    # An empty mark is none, as in direction_marks.
+    assert rows == {
+        ("A", "up"): (1, 0),
+        ("D", "down"): (0, 1),
+        ("none", "down"): (0, 1),
+        ("none", "up"): (0, 1),
+    }
+    # The totals are the list's, which checkpres's summary counts.
+    assert (order["n_reversed"].sum(), order["n_non_monotonic"].sum()) == (1, 3)
 
 
 def test_the_files_with_and_without_a_direction_variable_are_counted(analysed):
@@ -2155,3 +2177,97 @@ def test_the_site_reads_the_format_analyse_writes():
         r"const ANALYSES_FORMAT = (\d+);", script.read_text(encoding="utf-8")
     )
     assert found and int(found.group(1)) == ANALYSES_FORMAT
+
+
+def _example_config(tmp_path, levels):
+    """A dataset of two profiles and an example list naming both."""
+    pl.DataFrame(
+        {
+            "platform_code": ["P"] * 5,
+            "profile_no": [1, 1, 1, 2, 2],
+            "observation_no": [1, 2, 3, 1, 2],
+            # Profile 1 is stored bottom up: its deepest level comes first.
+            "src_profile_no": [7, 7, 7, 8, 8],
+            "src_observation_no": [3, 2, 1, 1, 2],
+            "filename": ["F"] * 5,
+            "direction": ["A", "A", "A", None, None],
+            "cast_pass": ["down"] * 5,
+            "pres": [1.0, 2.0, 3.0, 1.0, 2.0],
+            "temp": [10.0, float("nan"), 8.0, 5.0, 4.0],
+            "temp_qc": ["1", "4", "1", "1", "1"],
+            "temp_nrt_flag": [1, 1, 1, 1, 4],
+            "bathymetry": [-100.0] * 5,
+        }
+    ).write_parquet(tmp_path / "input.parquet")
+    (tmp_path / "examples.tsv").write_text(
+        "example_id\tcase\tdataset_id\tplatform_code\tprofile_no\n"
+        "E01\tclimb\tone\tP\t1\nE02\tdive\tone\tP\t2\nE03\tother\tone\tQ\t9\n",
+        encoding="utf-8",
+    )
+    config = tmp_path / "config.yaml"
+    config.write_text(
+        yaml.safe_dump(
+            {
+                "site": {"data_dir": "out"},
+                "variables": [
+                    {"name": "temp", "flag": "temp_qc", "nrt_flag": "temp_nrt_flag"}
+                ],
+                "data_mode": {"columns": ["temp_dm"]},
+                "datasets": [
+                    {
+                        "id": "one",
+                        "region": "R",
+                        "product": "P",
+                        "path": "input.parquet",
+                    }
+                ],
+                "analyses": {
+                    "out_dir": "analyses",
+                    "examples": {"list": "examples.tsv", "levels": levels},
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    return read_config(str(config))
+
+
+def test_the_example_levels_are_in_stored_order(tmp_path):
+    from nrtqc_diff.analyse import example_levels
+
+    config = _example_config(tmp_path, ["E02", "E01"])
+    levels = example_levels(config, config.analyses)
+    # In the order the configuration names the examples, then as stored.
+    assert levels["example_id"].to_list() == ["E02", "E02", "E01", "E01", "E01"]
+    climb = levels.filter(pl.col("example_id") == "E01")
+    assert climb["src_observation_no"].to_list() == [1, 2, 3]
+    assert climb["pres"].to_list() == [3.0, 2.0, 1.0]
+    # The flag of a level without a value is kept, as the file has it.
+    assert climb["temp"].to_list() == [8.0, None, 10.0]
+    assert climb["temp_qc"].to_list() == ["1", "4", "1"]
+    assert levels.columns[:6] == [
+        "example_id",
+        "case",
+        "dataset_id",
+        "region",
+        "product",
+        "label",
+    ]
+    assert levels.columns[-3:] == ["temp", "temp_qc", "temp_nrt_flag"]
+
+
+def test_an_example_the_list_lacks_stops_the_run(tmp_path):
+    from nrtqc_diff.analyse import example_levels
+
+    config = _example_config(tmp_path, ["E01", "E99"])
+    with pytest.raises(ValueError, match="E99"):
+        example_levels(config, config.analyses)
+
+
+def test_an_example_not_in_the_output_is_left_out(tmp_path, capsys):
+    from nrtqc_diff.analyse import example_levels
+
+    config = _example_config(tmp_path, ["E03", "E01"])
+    levels = example_levels(config, config.analyses)
+    assert set(levels["example_id"]) == {"E01"}
+    assert "E03" in capsys.readouterr().err

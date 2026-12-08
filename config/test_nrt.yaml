@@ -89,6 +89,15 @@ analyses:
   # The duplicate lists sit where ctddump's dedup_data.sh writes them.
   ctddump_dups: ../data/../ctddump/dedup/markdup
   seastamp_reports: ../data/../seastamp/report/stamp
+  # The example profiles whose every level examples_levels gives, in stored
+  # order, by example_id of the list (A23 of the manuscript): an unmarked
+  # record holding two passes (E01), passes the producer merged and sorted
+  # (E03), a record marked D going down and up again, which ctddump splits
+  # (E07 and E08), a dive and its climb stored as two records marked D and A
+  # (E09 and E10), and a record marked A stored going down (E12).
+  examples:
+    list: examples.tsv
+    levels: [E01, E03, E07, E08, E09, E10, E12]
   # seastamp's bathymetry is GEBCO elevation, negative under water. A
   # position at or above sea level is on land, as nrtqclib's RTQC4 has it.
   land:

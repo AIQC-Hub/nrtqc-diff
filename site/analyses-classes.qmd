@@ -174,11 +174,17 @@ compared profile of the product chosen above, flagged or not, and say how
 the flags treat the profiles that have the issue. "No level flagged" means
 neither the original nor nrtqclib flags any level of the profile: both QC
 systems pass it whole. Sparse levels are not counted: a float sampling
-every 10 dbar samples as designed.
+every 10 dbar samples as designed. "Other profile issues" are the profiles
+with at least one of density falls, pressure repeats, level copies,
+missing values not declared as missing and values stored to 0.1, the issues
+no other measure covers; "Any of these" takes all nine. A profile can have
+several, so neither is a sum. "Producer flags none" counts the profiles
+whose producer flags no level bad, levels without a value included, which
+the other columns leave out.
 
 ```{ojs}
 issueRules = meta?.rules?.issues ?? {}
-issueName = (key) => (key === "any" ? "Any of these" : issueRules.names?.[key] ?? key)
+issueName = (key) => issueRules.names?.[key] ?? (key === "any" ? "Any of these" : key)
 issues = meta ? app.loadAnalysisTable("profile_issues") : null
 meta && issues ? table(
   issues.filter((row) => row.dataset_id === classProduct),
@@ -190,7 +196,8 @@ meta && issues ? table(
     { key: "share_neither", label: "Share", title: "Share of the profiles with the issue that no side flags a level of", format: (_, row) => (row.n_profiles ? app.formatSmallShare(row.n_neither, row.n_profiles) : "") },
     { key: "n_original_only", label: "Original only", title: "Only the original flags levels of the profile" },
     { key: "n_nrtqclib_only", label: "nrtqclib only", title: "Only nrtqclib flags levels of the profile" },
-    { key: "n_both", label: "Both", title: "Both sides flag levels of the profile" }
+    { key: "n_both", label: "Both", title: "Both sides flag levels of the profile" },
+    { key: "n_original_none", label: "Producer flags none", title: "The producer flags no level of the profile bad, levels without a value included" }
   ]
 ) : html``
 ```
