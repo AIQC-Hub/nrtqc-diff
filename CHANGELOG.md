@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`profile_issues` has an `other` row** per product, CORA included: the
+  profiles with at least one of the five issues of the whole profile that
+  no other measure grades (`density_falls`, `pressure_repeats`,
+  `level_copies`, `bad_value`, `coarse_resolution`), with the same columns
+  as the others. A profile can have several, so the row is a union, not a
+  sum. `meta.json` lists the five as `rules.issues.other`.
+- **`n_original_none` in `profile_issues`:** the profiles with the issue
+  whose producer flags no level bad, levels without a value included. The
+  treatment columns read only the levels with a value, as the comparison
+  does, so `n_neither + n_nrtqclib_only` misses a producer flag on a level
+  without one, such as a level that held the -9.99e-29 marker.
+- **`pres_order_direction`:** the records ctddump's `checkpres` lists as
+  reversed or non-monotonic, by their `DIRECTION` mark (`A`, `D`, `U`,
+  `fill`, `none`) and how they are stored (`down`, `up`, `flat`), per
+  product. Summed per product they are `conversion_pressure_order`'s
+  `n_reversed` and `n_non_monotonic`. The pressure order section of the
+  Conversion page shows them by mark.
+- **`examples_levels`:** every level of the example profiles named in the
+  new `analyses.examples` setting, in the order the source file stores
+  them, with the record's `DIRECTION` mark, ctddump's pass mark, pressure,
+  temperature, salinity and both sides' flags. The `test_nrt`
+  configuration names E01, E03, E07, E08, E09, E10 and E12 of
+  `config/examples.tsv`, so a figure can draw them from a released table.
+
+### Changed
+
+- **`bad_value` reads "Missing values not declared as missing"** on the
+  site (the issue, the class tag, the dashboard's fact and the Conversion
+  page's section), the term the paper uses. The key stays `bad_value`.
+- **`analyses_format` 23** (was 22), for the new tables and column.
+
 ## [0.27.1] - 2026-12-07
 
 ### Fixed
