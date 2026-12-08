@@ -89,7 +89,14 @@ analyses:
     margins_m: [0, 5, 10, 20, 50, 100]
   estimated_delayed:
     sensitivity: [0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+  examples:
+    list: examples.tsv      # relative to the configuration's folder
+    levels: [E01, E03, E07, E08, E09, E10, E12]
 ```
+
+`examples` names the example profiles whose every level goes into
+`examples_levels` (see [Example profiles](#example-profiles)); an id the
+list does not hold stops the run.
 
 The estimated delayed mode rule itself (`min_share`, `min_observations`,
 `groups`) is `data_mode.estimated`, outside this section, because the build
@@ -268,6 +275,7 @@ name or columns.
 | `passes_measures` | dataset, `cast_pass`, `found`, variable, `measure`, `bin_lo` | What `markpass`'s tests measured on every `up` and `mixed` profile it lists (`clean/markpass/<stem>.profiles.tsv`, before `dropna` and `dedup`), binned (`rules.passes.measure_bins`): `zigzag_run` (the longest run, levels) and `zigzag_smoothness` (of runs of four or more) per variable, `repeat_share` (repeated levels over levels with a temperature). `found`: the test is in the profile's `mixed_by`. `n_profiles` |
 | `direction_files` | dataset | ctddump 0.42's source files with and without a `DIRECTION` variable (`convert/upcast/<stem>.direction_files.tsv`): `n_files`, `n_files_with`, `n_files_without`, and their records by mark, `n_records`, `n_a`, `n_d`, `n_u`, `n_fill`, `n_none`. Whole files, before the region and QC filters |
 | `direction_marks` | dataset, platform, `direction` (`A`, `D`, `U`, `fill`, `none`), `stored` (`down`, `up`, `flat`, `no_pres`), `class` (`full`, `down`, `up`, `neither`, `no_pres`) | ctddump 0.39's records by their `DIRECTION` mark (`convert/upcast/<stem>.direction.tsv`): `n_records` (see [Direction marks](#direction-marks)). Whole files, before the region and QC filters |
+| `pres_order_direction` | dataset, `direction`, `stored`, as `direction_marks`, every pair | the records `checkpres` lists as stepping back in pressure (`convert/checkpres/<stem>.profiles.tsv`), by their mark and how they are stored: `n_reversed`, `n_non_monotonic`. Summed per dataset they are `conversion_pressure_order`'s (see [Direction marks](#direction-marks)) |
 | `conversion_records` | dataset | why `checkpres` counts more profiles than `convert` (see [Records and profiles](#records-and-profiles)): source files and their records from the header (`n_files`, `n_records`), records checked and without pressure from `checkpres` (`n_checked`, `n_no_pres`), profiles after the merge (`n_converted`), the records the merge joined to another (`n_merged_records`, checked less converted) and records neither checked nor without pressure (`n_unchecked`) |
 | `conversion_dates` | dataset | the dates each product covers either side of `convert`, which records none (see [Product dates](#product-dates)): the source files and those dated from the header (`n_files`, `n_files_dated`), how they are dated (`date_source`: `time_coverage_start`, `file_name` or both), the first date declared and, when every file is a daily file dated by its name, the last (`declared_first`, `declared_last`), and the first and last profile inside the region before `dedup` (`region_first`, `region_last`), as ISO dates |
 | `conversion_dropqc` | dataset | the profiles ctddump's `dropqc` dropped (time or position flag neither good nor missing), from the platform reports before and after it, and where they were as far as the reports tell: `n_moving` on a platform that moved, so unplaced; on a fixed platform (one point before the step) the batch stamped there, `n_sea` or `n_land`, the land ones by cause as on the Depth page; `n_not_stamped` on a fixed platform the batch holds nowhere at that point. seastamp runs after `dropqc`, so a dropped profile has no stamp of its own |
@@ -320,7 +328,8 @@ name or columns.
 | `classes_platforms` | dataset, side, class, platform: the ten with the most profiles in the class | profiles, one-sided levels, and the platform's share of the class's profiles |
 | `classes_labelled` | labelled profile (`label_id`) and its published match | `dataset_id`, `label`, `profile_id` (empty when not published) and the profile's class columns |
 | `classes_validation` | label, side, class (`not_published` when the build left the profile out; empty when the side flags no level of it alone) | labelled profiles (`n_profiles`): a label matching several published profiles counts each |
-| `profile_issues` | dataset, issue (`any` for a profile with at least one) | compared profiles in the product (`n_compared`), those with the issue (`n_profiles`, `share`), and how the flags treat them: no level flagged by either side (`n_neither`, `share_neither`), by the producer only (`n_original_only`), by nrtqclib only (`n_nrtqclib_only`), by both (`n_both`). Every compared profile, published or not (see [Profile issues](#profile-issues)) |
+| `profile_issues` | dataset, issue (`other` for a profile with at least one of the five graded nowhere else, `any` for one with at least one of all nine) | compared profiles in the product (`n_compared`), those with the issue (`n_profiles`, `share`), and how the flags treat them: no level flagged by either side (`n_neither`, `share_neither`), by the producer only (`n_original_only`), by nrtqclib only (`n_nrtqclib_only`), by both (`n_both`); and those the producer flags no level of bad, levels without a value included (`n_original_none`). Every compared profile, published or not (see [Profile issues](#profile-issues)) |
+| `examples_levels` | level of an example profile named in `analyses.examples.levels`, in stored order | the example (`example_id`, `case`), the dataset, the profile (`platform_code`, `profile_no`), its source record and the level's index in it (`filename`, `src_profile_no`, `src_observation_no`), the level by pressure (`observation_no`), the `DIRECTION` mark (`direction`, empty without the variable), ctddump's `cast_pass`, `mixed_by` and `bad_value`, pressure and its producer flag, then per variable the value, the producer flag and nrtqclib's (see [Example profiles](#example-profiles)) |
 | `profile_issue_examples` | dataset, issue, kind (`neither`, `flagged`), example | up to three profiles of each kind with the most of the issue (`measure`, `value`): platform, profile number, `profile_id` when published, time, position, levels, `treatment`, every issue the profile has (`issues`) and `merged_by` |
 | `inversions_reasons` | dataset, `inversion_reason` | profiles with a density inversion reason (see [Density inversion reasons](#density-inversion-reasons)), their platforms and the levels nrtqclib alone flags for density inversion (`n_profiles`, `n_platforms`, `n_flagged`), and the same for the residual (`n_residual_profiles`, `n_residual_platforms`, `n_residual_flagged`) |
 | `inversions_review` | dataset, platform with a residual profile to review | those profiles (`n_profiles`), their flagged levels (`n_flagged`) and the platform's residual profiles (`n_residual`) |
@@ -691,7 +700,7 @@ whole and the build does not publish.
 | `density_falls` | the top denser than the bottom by more than 0.05 kg/m³, leaving out the levels both sides flag |
 | `pressure_repeats` | at least one level repeating only the pressure of one above (ctddump's `obs_dup`) |
 | `level_copies` | at least one level copying every value of one above |
-| `bad_value` | Sea-Bird's bad value stored as data, set missing by ctddump |
+| `bad_value` | missing values not declared as missing: Sea-Bird's marker for a bad value (-9.99e-29) stored as data, set missing by ctddump |
 | `coarse_resolution` | 95% of the temperatures or salinities on a 0.1 step |
 
 Sparse levels are left out: a float sampling every 10 dbar samples as
@@ -702,10 +711,23 @@ have its time or position flagged; the treatment reads the levels only.
 "No level flagged" is the trimming rule's opposite, so those profiles are
 exactly the ones the build leaves out.
 
-Two issues read the treatment with care. Since 0.24.0 the levels holding
-Sea-Bird's bad value count as "no input flag", so for `bad_value` the
-treatment says how the profile's other levels are flagged; the producer's
-flags at the marker are in `levels_bad_value`. For `merged_passes`, one of
+`other` is the union of the five issues no other item of the manuscript
+grades (`density_falls`, `pressure_repeats`, `level_copies`, `bad_value`,
+`coarse_resolution`; `meta.json` lists them as `rules.issues.other`), and
+`any` the union of all nine. A profile can have several issues, so neither
+is the sum of its members.
+
+Two issues read the treatment with care. Since 0.24.0 a level without a
+value counts as "no input flag", whatever its producer flag, and the levels
+holding Sea-Bird's bad value are such levels; so for `bad_value` the
+treatment says how the profile's other levels are flagged, and the
+producer's flags at the marker are in `levels_bad_value`. `n_neither +
+n_nrtqclib_only` is therefore the count of profiles with no bad producer
+flag (3, 4, 6 or 7) on the temperature or salinity of a level with a value.
+`n_original_none` counts the profiles with no bad producer flag on any
+level, those without a value included, which is what a user of the files
+sees; it is never more than the sum. Neither reads the pressure, time or
+position flags. For `merged_passes`, one of
 our own signs is nrtqclib's flags flipping from level to level, which
 needs nrtqclib to flag something, so the count with no level flagged is a
 lower bound.
@@ -813,6 +835,20 @@ python3 extract_examples.py --examples examples.tsv --root . --out examples_out 
 
 Its output is source data and stays out of git.
 
+`examples_levels` releases the levels of a few of them, those
+`analyses.examples.levels` names, so that a figure can be drawn from a
+released table (R never reads observations). `analyse` takes them from
+nrtqclib's output as written, with the producer flags of levels without a
+value, and sorts each profile by `src_profile_no` and `src_observation_no`,
+the order its source file stores it. `observation_no` is the order by
+pressure that every test saw. The `test_nrt` configuration names E01 (an
+unmarked record going down, back up and down again), E03 (passes the
+producer merged and sorted, no `DIRECTION` variable), E07 and E08 (one
+record marked `D` going down and up again, which ctddump splits into its
+dive and climb), E09 and E10 (a dive and its climb stored as two records
+marked `D` and `A`) and E12 (a record marked `A` stored going down). They
+are Copernicus Marine's open data, a few thousand rows in all.
+
 ### Direction marks
 
 The in situ format marks each record `A` (ascending), `D` (descending) or
@@ -838,6 +874,16 @@ record of the same place and depth a few minutes earlier, and look like
 upcasts the producer stored sorted by depth. Some are from years whose files
 have depth but no `PRES`, where ctddump takes the pressure from depth, so a
 check that reads `PRES` alone misses them.
+
+`pres_order_direction` crosses the same mark and stored order with
+`checkpres`'s list of the records that step back in pressure, which gives
+each record's mark (ctddump 0.39 on) and its first and last pressure. Its
+counts are over the records `conversion_pressure_order` counts and add up
+to its `n_reversed` and `n_non_monotonic` per dataset. A mark the stored
+order agrees with (`A` stored `up`, `D` stored `down`) says which way the
+record runs overall; it does not say why the pressure steps back on the
+way. In the Arctic and Baltic regional products and CORA every such record
+is `none`.
 
 ### Records and profiles
 

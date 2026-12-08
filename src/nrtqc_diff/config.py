@@ -211,6 +211,10 @@ class AnalysesSpec:
     :ivar estimated_sensitivity: See :data:`DEFAULT_ESTIMATED_SENSITIVITY`.
                                  The rule itself is in :class:`DataModeSpec`,
                                  which the build applies too.
+    :ivar examples: The list of example profiles (``config/examples.tsv``),
+                    or None.
+    :ivar example_levels: The ``example_id`` of the examples whose levels
+                          ``examples_levels`` gives, in that order.
     """
 
     out_dir: str
@@ -226,6 +230,8 @@ class AnalysesSpec:
     estimated_sensitivity: List[float] = field(
         default_factory=lambda: list(DEFAULT_ESTIMATED_SENSITIVITY)
     )
+    examples: Optional[str] = None
+    example_levels: List[str] = field(default_factory=list)
 
 
 #: The reasons a platform or profile can be named with under
@@ -786,6 +792,16 @@ def _analyses(raw: Any, base_dir: str) -> Optional[AnalysesSpec]:
             "so it lives with the rest of the data mode settings."
         )
     land = raw.get("land") or {}
+    examples = raw.get("examples") or {}
+    if not isinstance(examples, dict):
+        raise ValueError(
+            "analyses.examples must be a mapping with 'list' and 'levels'."
+        )
+    if examples.get("levels") and not examples.get("list"):
+        raise ValueError(
+            "analyses.examples.levels needs analyses.examples.list, the "
+            "examples file the ids are taken from."
+        )
     spec = AnalysesSpec(
         out_dir=_resolve(
             str(_require(raw, "out_dir", "The 'analyses' section")), base_dir
@@ -803,6 +819,10 @@ def _analyses(raw: Any, base_dir: str) -> Optional[AnalysesSpec]:
             float(value)
             for value in estimated.get("sensitivity", DEFAULT_ESTIMATED_SENSITIVITY)
         ],
+        examples=(
+            _resolve(str(examples["list"]), base_dir) if examples.get("list") else None
+        ),
+        example_levels=[str(value) for value in examples.get("levels") or []],
     )
     if any(not 0.0 < share <= 1.0 for share in spec.estimated_sensitivity):
         raise ValueError(

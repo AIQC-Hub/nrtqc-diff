@@ -226,6 +226,38 @@ meta && pressureOrder ? table(
 ) : meta ? app.analysesMissing("The pressure order reports (ctddump 0.37 or later)") : html``
 ```
 
+The records that step back, by their `DIRECTION` mark and the way they are
+stored overall, from the last pressure against the first. A mark the stored
+order agrees with (`A` stored up, `D` stored down) says which way the record
+runs as a whole, not why its pressure steps back on the way. Only the
+global products and the Mediterranean regional one carry the mark; every
+other record is "none".
+
+```{ojs}
+orderMarks = meta ? app.loadAnalysisTable("pres_order_direction") : null
+markOrder = ["A", "D", "U", "fill", "none"]
+orderMarkRows = (orderMarks ?? []).reduce((out, r) => {
+  const key = `${r.dataset_id}|${r.direction}`
+  const row = out.get(key) ?? { key, dataset_id: r.dataset_id, direction: String(r.direction), n_reversed: 0, n_non_monotonic: 0, n_agree: 0 }
+  row.n_reversed += r.n_reversed
+  row.n_non_monotonic += r.n_non_monotonic
+  if ((r.direction === "A" && r.stored === "up") || (r.direction === "D" && r.stored === "down")) row.n_agree += r.n_non_monotonic
+  return out.set(key, row)
+}, new Map())
+meta && orderMarks ? table(
+  [...orderMarkRows.values()]
+    .filter((r) => r.n_reversed + r.n_non_monotonic > 0)
+    .sort((a, b) => byDataset(a, b) || markOrder.indexOf(a.direction) - markOrder.indexOf(b.direction)),
+  [
+    { key: "dataset_id", label: "Product", align: "left", format: name },
+    { key: "direction", label: "Mark", align: "left", format: (v) => v },
+    { key: "n_reversed", label: "Reversed" },
+    { key: "n_non_monotonic", label: "Non-monotonic" },
+    { key: "n_agree", label: "Of which stored the way marked", title: "Non-monotonic records marked A and ending shallower than they start, or marked D and ending deeper" }
+  ]
+) : html``
+```
+
 Reversed profiles are rare everywhere. The non-monotonic ones are a few
 percent of most products, none of the Arctic regional one, and come from a
 minority of the platforms, some of which have half their profiles or more
@@ -568,10 +600,11 @@ meta && repeatPlatforms.length ? table(
 ) : html``
 ```
 
-## Sea-Bird's bad value
+## Missing values not declared as missing
 
 Some producers store -9.99e-29, Sea-Bird's marker for a bad value, as a
-temperature or salinity, where the files' fill value is something else.
+temperature or salinity, where the files' fill value is something else: a
+missing value the file does not declare as missing.
 ctddump sets it missing and keeps the level. The comparison counts a level
 without a value as no input flag, whatever its flags say: without that, a
 producer flag of 1 on the marker would count as the two sources agreeing on

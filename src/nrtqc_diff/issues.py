@@ -25,12 +25,22 @@ summary:
                        both sides flag: upside down, or broken values
 ``pressure_repeats``   levels repeating only the pressure of one above
 ``level_copies``       levels copying every value of one above
-``bad_value``          Sea-Bird's bad value stored as data
+``bad_value``          missing values not declared as missing: Sea-Bird's
+                       marker for a bad value (-9.99e-29) stored as data
 ``coarse_resolution``  temperature or salinity stored to 0.1
 =====================  ====================================================
 
+``other`` is the union of the five issues no other measure of the
+manuscript grades (:data:`OTHER_ISSUES`), and ``any`` the union of all
+nine.
+
 Sparse levels are not an issue here: a float sampling every 10 dbar is
 sampling as designed. No flag is changed.
+
+The treatment reads the levels with a value, as the comparison does, so a
+producer flag on a level without one (the bad value marker among them) does
+not count there. ``n_original_none`` reads every level instead: the
+profiles with the issue whose producer flags no level bad at all.
 """
 
 from typing import Dict, List
@@ -45,7 +55,13 @@ from nrtqc_diff.classes import (
     read_columns,
 )
 from nrtqc_diff.config import ClassRules, VariableSpec
-from nrtqc_diff.flags import AGREE_BAD, NRTQCLIB_ONLY, ORIGINAL_ONLY
+from nrtqc_diff.flags import (
+    AGREE_BAD,
+    NRTQCLIB_ONLY,
+    ORIGINAL_ONLY,
+    is_one_of,
+    original_flag,
+)
 from nrtqc_diff.inversions import CHUNK_ROWS, whole_profiles
 from nrtqc_diff.linked import (
     IS_DUP_COLUMN,
@@ -65,7 +81,7 @@ ISSUES: Dict[str, str] = {
     "density_falls": "denser at the top than at the bottom",
     "pressure_repeats": "levels repeating only the pressure of one above",
     "level_copies": "levels copying every value of one above",
-    "bad_value": "Sea-Bird's bad value stored as data",
+    "bad_value": "missing values not declared as missing (-9.99e-29 stored as data)",
     "coarse_resolution": "temperature or salinity stored to 0.1",
 }
 #: The issues in a few words, for a list or a legend.
@@ -77,11 +93,33 @@ ISSUE_NAMES: Dict[str, str] = {
     "density_falls": "Density falls",
     "pressure_repeats": "Pressure repeats",
     "level_copies": "Level copies",
-    "bad_value": "Sea-Bird's bad value",
+    "bad_value": "Missing values not declared as missing",
     "coarse_resolution": "Stored to 0.1",
 }
+#: The row of :func:`issue_table` for a profile with any of
+#: :data:`OTHER_ISSUES`.
+OTHER_ISSUE: str = "other"
+#: The issues of the whole profile no other item of the manuscript grades:
+#: ``linked``, ``on_land`` and ``merged_passes`` are graded apart, and an
+#: upcast is data.
+OTHER_ISSUES: List[str] = [
+    "density_falls",
+    "pressure_repeats",
+    "level_copies",
+    "bad_value",
+    "coarse_resolution",
+]
 #: The row of :func:`issue_table` for a profile with any issue.
 ANY_ISSUE: str = "any"
+#: The rows of :func:`issue_table` that are unions of issues, in their order.
+UNIONS: Dict[str, str] = {
+    OTHER_ISSUE: "Other profile issues",
+    ANY_ISSUE: "Any of these",
+}
+
+#: Whether the producer flags at least one level of the profile bad, in any
+#: compared variable, levels without a value included.
+ORIGINAL_ANY_COLUMN: str = "original_flags_any_level"
 
 #: How the flags treat a profile: which sides flag at least one level.
 TREATMENTS: Dict[str, str] = {
@@ -144,20 +182,34 @@ def issue_measures(
     :param variables: The compared variables.
     :param rules: The class thresholds.
     :param chunk_rows: Rows per read.
-    :return: One row per candidate with a level, keys as text and ``Int64``.
+    :return: One row per candidate with a level, keys as text and ``Int64``,
+             with :data:`ORIGINAL_ANY_COLUMN` besides the measures.
     """
     names = scan.collect_schema().names()
-    columns = read_columns(names, variables)
+    # Taken as read, ahead of whole_profiles setting aside the flags of a
+    # level without a value: a producer flag there is still a mark.
+    raw_bad = [
+        is_one_of(original_flag(v), v.bad_flag_values)
+        for v in variables
+        if v.flag in names
+    ]
+    columns = [
+        *read_columns(names, variables),
+        (pl.any_horizontal(raw_bad) if raw_bad else pl.lit(False)).alias(
+            ORIGINAL_ANY_COLUMN
+        ),
+    ]
     variable_names = [v.name for v in variables]
     parts = []
     for part in whole_profiles(scan, columns, candidates, variables, chunk_rows):
         measured = classify(
             profile_measures(part, variables, rules), variable_names, rules=rules
         )
+        flagged = part.group_by(PROFILE_KEYS).agg(pl.col(ORIGINAL_ANY_COLUMN).any())
         parts.append(
             measured.select(
                 *PROFILE_KEYS, *[c for c in MEASURES if c in measured.columns]
-            )
+            ).join(flagged, on=PROFILE_KEYS, how="left")
         )
     if not parts:
         return pl.DataFrame()
@@ -218,7 +270,11 @@ def issue_frame(
         measures.select(
             pl.col("platform_code").cast(pl.Utf8),
             pl.col("profile_no").cast(pl.Int64),
-            *[pl.col(c) for c in MEASURES if c in measures.columns],
+            *[
+                pl.col(c)
+                for c in [*MEASURES, ORIGINAL_ANY_COLUMN]
+                if c in measures.columns
+            ],
         )
         if measures.height
         else pl.DataFrame(schema={"platform_code": pl.Utf8, "profile_no": pl.Int64})
@@ -232,6 +288,7 @@ def issue_frame(
         (N_OBS_DUP_PRES_COLUMN, pl.Int32),
         (N_OBS_DUP_COPY_COLUMN, pl.Int32),
         (N_BAD_VALUE_COLUMN, pl.Int32),
+        (ORIGINAL_ANY_COLUMN, pl.Boolean),
     ):
         if name not in found.columns:
             found = found.with_columns(pl.lit(None, dtype=dtype).alias(name))
@@ -252,21 +309,36 @@ def issue_frame(
     return frame.with_columns(
         *[e.fill_null(False).alias(k) for k, e in issues.items()],
         treatment(variables),
-    ).with_columns(pl.any_horizontal(list(ISSUES)).alias(ANY_ISSUE))
+    ).with_columns(
+        pl.any_horizontal(OTHER_ISSUES).alias(OTHER_ISSUE),
+        pl.any_horizontal(list(ISSUES)).alias(ANY_ISSUE),
+        # A profile the measures missed has no level read as written;
+        # its treatment, over the levels with a value, says what is known.
+        pl.col(ORIGINAL_ANY_COLUMN).fill_null(
+            pl.col("treatment").is_in(["original_only", "both"])
+        ),
+    )
 
 
 def issue_table(frame: pl.DataFrame, label: List[str]) -> pl.DataFrame:
     """
-    ``profile_issues``: per dataset and issue (and :data:`ANY_ISSUE`), the
-    compared profiles, those with the issue and their share, and how many
-    of them each :data:`TREATMENTS` holds.
+    ``profile_issues``: per dataset and issue (and the unions
+    :data:`OTHER_ISSUE` and :data:`ANY_ISSUE`), the compared profiles, those
+    with the issue and their share, how many of them each
+    :data:`TREATMENTS` holds, and ``n_original_none``: those whose producer
+    flags no level bad, levels without a value included.
+
+    ``n_neither + n_nrtqclib_only`` is the same count over the levels with a
+    value, as the comparison reads them, so it is ``n_original_none`` or
+    more.
 
     :param frame: :func:`issue_frame`'s rows, datasets stacked, with the
                   dataset columns ``label``.
     :param label: The dataset columns, ``dataset_id`` first.
     """
+    rows = [*ISSUES, *UNIONS]
     parts = []
-    for issue in [*ISSUES, ANY_ISSUE]:
+    for issue in rows:
         parts.append(
             frame.group_by(label, maintain_order=True).agg(
                 pl.lit(issue).alias("issue"),
@@ -279,9 +351,13 @@ def issue_table(frame: pl.DataFrame, label: List[str]) -> pl.DataFrame:
                     .alias(f"n_{t}")
                     for t in TREATMENTS
                 ],
+                (pl.col(issue) & ~pl.col(ORIGINAL_ANY_COLUMN))
+                .sum()
+                .cast(pl.Int64)
+                .alias("n_original_none"),
             )
         )
-    order = {key: i for i, key in enumerate([*ISSUES, ANY_ISSUE])}
+    order = {key: i for i, key in enumerate(rows)}
     return (
         pl.concat(parts)
         .with_columns(
@@ -388,7 +464,8 @@ def issue_rules(rules: ClassRules) -> Dict[str, object]:
     """The issues as ``meta.json`` records them, under ``rules.issues``."""
     return {
         "issues": ISSUES,
-        "names": ISSUE_NAMES,
+        "names": {**ISSUE_NAMES, **UNIONS},
+        OTHER_ISSUE: OTHER_ISSUES,
         "treatments": TREATMENTS,
         "strength": STRENGTH,
         "examples_per_group": EXAMPLES_PER_GROUP,

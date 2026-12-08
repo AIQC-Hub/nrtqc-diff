@@ -1116,7 +1116,7 @@ export function profileFacts(profile, options = {}) {
   const marker = Number(profile.n_bad_value ?? 0);
   if (marker > 0) {
     fact(
-      "Sea-Bird bad value",
+      "Missing values not declared as missing",
       `${formatCount(marker)} ${marker === 1 ? "level" : "levels"} set missing`,
       "",
       "The source held -9.99e-29, Sea-Bird's marker for a bad value, as data; ctddump sets it missing and the comparison counts those levels as no input flag"
