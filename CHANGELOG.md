@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-10
+
+### Added
+
+- **`passes_merge_test`:** the merge test behind ctddump's interleaved
+  passes settings, now an `analyse` step on the current data. Per product,
+  500 profiles stored in order (40 to 2,000 levels) are tried as they are,
+  merged with a denser smooth copy of themselves, with a copy 0.02, 0.05 or
+  0.1 apart, and with the next cast of their platform within 3 h or 3 to
+  24 h. Each is run through the zigzag test at six settings. One row per
+  product, setting and kind: `n_tried`, `n_found`, `share`, and `chosen`
+  for ctddump's setting (a = 0.02, m = 10, c = 0.5). The settings are in
+  `meta.json` as `rules.passes.merge_test`. Adds `numpy` as a dependency.
+- **`split_by_mark_unsorted`:** a cast told apart by the direction mark
+  whose `D` record kept was itself stored out of order, filed apart as
+  `upcast_dropped_unsorted` is for split records (`n_split_by_mark_unsorted`
+  in `conversion_pressure_order`; `upcast_casts` and `upcast_platforms`
+  count `n_kept_unsorted` for these casts too). `meta.json` maps each case
+  to its out of order order in `rules.pres_order.unsorted_orders`.
+
+### Fixed
+
+- **A full cast whose profile ctddump marked `mixed` is no longer filed
+  as its downcast.** ctddump's cast list names every full cast it found
+  (`one_record`, `split_records`, ...), but since 0.41 a cast in one record
+  is cut only when the record holds exactly a downcast and an upcast and
+  each part keeps its variables; otherwise it stays one profile, marked
+  `mixed`. A split cast's downcast record can likewise hold several passes
+  itself. `analyse` filed these under the cast's order too
+  (`upcast_trimmed`, "its downcast", and so on). They now have an order of
+  their own, `cast_mixed` ("Full cast left whole, marked mixed"), decided
+  before the others (so it holds every `kept_whole` cast too); profiles
+  carry the case as `cast_case`, and `upcast_casts` counts them per case
+  as `n_tested_mixed`. In mo_gl, `n_upcast_trimmed` falls from 114 to 10,
+  and in Baltic NRT from 919 to 2. These profiles were already in the
+  Merged passes group, so no comparison of flags changes.
+
+### Changed
+
+- **`dm_share_hist` and `dm_threshold` count only the profiles `dm_groups`
+  files by data mode:** no merged passes and no upcasts (land was already
+  left out), so their NRT profiles at the estimate's share equal the
+  `estimated_delayed` group.
+- **`markpass`'s step is labelled "Passes marked"** in `conversion_steps`.
+  It drops nothing: the upcast of a full cast is a profile of its own from
+  the merge (`concat convert`) on, so the profile count does not change at
+  this step. The docs said it rose there; they are corrected.
+- **`rules.pres_order.upcast_settings.upcast` in `meta.json` says what
+  became of the upcasts:** `markpass`'s `keep` (ctddump 0.41 and later),
+  where it gave `markpres`'s `drop`, which since 0.41 means only that the
+  upcasts were marked. `markpres`'s value is kept as `markpres_upcast`.
+- `analyses_format` 24.
+
 ## [0.28.0] - 2026-12-08
 
 ### Added

@@ -252,7 +252,7 @@ name or columns.
 
 | Table | One row per | Holds |
 | --- | --- | --- |
-| `conversion_steps` | dataset, ctddump step | platforms, profiles and observations left, in the order the run's ctddump runs its steps (`step_order`): `convert`, `dropqc`, `filter`, `markpass`, `dropna`, `dedup` for ctddump 0.41, which `analyse` tells by the `clean/markpass` reports; the same with `droppres` for 0.38 to 0.40 (`clean/droppres`); `convert`, `dropqc`, `dropna`, `filter`, `dedup` before. `droppres` drops levels, never a profile, and `markpass` drops nothing: it keeps a separable upcast as a profile of its own, so the profile count rises. The last step is what nrtqclib checked: `analyse` warns if an output holds anything else |
+| `conversion_steps` | dataset, ctddump step | platforms, profiles and observations left, in the order the run's ctddump runs its steps (`step_order`): `convert`, `dropqc`, `filter`, `markpass`, `dropna`, `dedup` for ctddump 0.41, which `analyse` tells by the `clean/markpass` reports; the same with `droppres` for 0.38 to 0.40 (`clean/droppres`); `convert`, `dropqc`, `dropna`, `filter`, `dedup` before. `droppres` drops levels, never a profile, and `markpass` (`--upcast keep`, the default) drops nothing, so its counts are those of `filter`: the upcast of a full cast is a profile of its own from the merge (`concat convert`) on, already counted at `convert`, and `markpass` only marks it `up`. Its label is "Passes marked". The last step is what nrtqclib checked: `analyse` warns if an output holds anything else |
 | `conversion_data_mode` | dataset, step, variable, mode | observations per data mode, as converted and as kept; the mode is empty where ctddump found none, missing levels included |
 | `conversion_duplicates` | dataset | profiles ctddump marked as duplicates (every member of a group, the one kept too), and the platforms they are on |
 | `conversion_dup_kinds` | dataset, kind, match | duplicate groups `within` one platform, `across` platforms (one profile each), or `both` (several platforms, one repeating the cast): groups, profiles in them, profiles removed. `match` (`confirmed`, `same_time`, `candidate`) only when the groups were checked; summed over it the counts are the same |
@@ -261,9 +261,9 @@ name or columns.
 | `conversion_dup_kept` | dataset, kept by | duplicate groups and the profiles in them, by which member reached nrtqclib's output (see [Checking the duplicate groups](#checking-the-duplicate-groups)) |
 | `conversion_dup_platforms` | dataset, platform set | the 15 commonest sets of platform codes sharing casts, over groups `across` and `both`, then the rest in one row |
 | `conversion_files` | dataset, variable | source files carrying it |
-| `conversion_pressure_order` | dataset | ctddump's `checkpres` summary (`convert/checkpres/<stem>.summary.tsv`, ctddump 0.37 or later): profiles, platforms and files checked before the merge sorts by pressure, profiles without pressure, and those whose pressure steps down, `reversed` and `non_monotonic`, with the platforms and files holding them. Then from the profile list beside it (see [The stored pressure order](#the-stored-pressure-order)): the listed profiles found in nrtqclib's output (`n_reversed_matched`, `n_non_monotonic_matched`) and the output's profiles merged from several source profiles (`n_merged`), then filed under each full cast order (`n_upcast_trimmed`, `n_upcast_dropped`, `n_upcast_dropped_unsorted`, `n_split_by_mark`, `n_upcast_only`, `n_kept_whole`; empty without a cast list), and the upcasts kept apart (`n_upcast_apart`, ctddump 0.41) |
+| `conversion_pressure_order` | dataset | ctddump's `checkpres` summary (`convert/checkpres/<stem>.summary.tsv`, ctddump 0.37 or later): profiles, platforms and files checked before the merge sorts by pressure, profiles without pressure, and those whose pressure steps down, `reversed` and `non_monotonic`, with the platforms and files holding them. Then from the profile list beside it (see [The stored pressure order](#the-stored-pressure-order)): the listed profiles found in nrtqclib's output (`n_reversed_matched`, `n_non_monotonic_matched`) and the output's profiles merged from several source profiles (`n_merged`), then filed under each full cast order (`n_upcast_trimmed`, `n_upcast_dropped`, `n_upcast_dropped_unsorted`, `n_split_by_mark`, `n_split_by_mark_unsorted`, `n_upcast_only`, `n_kept_whole`, `n_cast_mixed`; empty without a cast list), and the upcasts kept apart (`n_upcast_apart`, ctddump 0.41) |
 | `pres_order_profiles` | dataset, stored pressure order (`pres_order`) | the profiles nrtqclib tested, every data mode and CORA included, their observations and platforms |
-| `upcast_casts` | dataset, full cast case (`one_record`, `split_records`, `split_by_mark`, `up_only`, `kept_whole`) | ctddump's full casts (see [Full casts](#full-casts)): in the cleaned data, from `droppres` (`clean/droppres/<stem>.profiles.tsv`, 0.38 to 0.40) or `markpass` (`clean/markpass/<stem>.casts.profiles.tsv`, 0.41; the upcast levels kept apart rather than dropped, still counted as `n_levels_dropped`); `n_casts`, `n_platforms`, `n_levels_kept`, `n_levels_dropped`), over whole files from `markpres` (`convert/upcast/<stem>.profiles.tsv`; `n_files_casts`, `n_files_levels_dropped`), and those nrtqclib tested after `dropna` and `dedup` (`n_tested`, `n_obs_tested`). For split casts only (empty for the other cases), those whose downcast kept was itself stored out of order (see [The downcast kept](#the-downcast-kept)): in the cleaned data (`n_kept_unsorted`, with `kept_decrease_median`, the median of their largest steps back in dbar), over whole files (`n_files_kept_unsorted`) and tested (`n_tested_kept_unsorted`, `n_obs_tested_kept_unsorted`) |
+| `upcast_casts` | dataset, full cast case (`one_record`, `split_records`, `split_by_mark`, `up_only`, `kept_whole`) | ctddump's full casts (see [Full casts](#full-casts)): in the cleaned data, from `droppres` (`clean/droppres/<stem>.profiles.tsv`, 0.38 to 0.40) or `markpass` (`clean/markpass/<stem>.casts.profiles.tsv`, 0.41; the upcast levels kept apart rather than dropped, still counted as `n_levels_dropped`); `n_casts`, `n_platforms`, `n_levels_kept`, `n_levels_dropped`), over whole files from `markpres` (`convert/upcast/<stem>.profiles.tsv`; `n_files_casts`, `n_files_levels_dropped`), and those nrtqclib tested after `dropna` and `dedup` (`n_tested`, `n_obs_tested`), of which ctddump left whole and marked `mixed` (`n_tested_mixed`, filed `cast_mixed`). For split casts only (empty for the other cases), those whose downcast kept was itself stored out of order (see [The downcast kept](#the-downcast-kept)): in the cleaned data (`n_kept_unsorted`, with `kept_decrease_median`, the median of their largest steps back in dbar), over whole files (`n_files_kept_unsorted`) and tested (`n_tested_kept_unsorted`, `n_obs_tested_kept_unsorted`) |
 | `upcast_settings` | dataset, setting of the upcast check | the counts of `markpres`'s summary over whole files at the defaults and with one setting changed at a time (`convert/upcast/sweep/<setting>/<stem>.summary.tsv`): `setting`, `changed` (`default`, `levels`, `rise` or `dbar`), the three settings and the counts of casts, records and levels |
 | `upcast_platforms` | dataset, platform with a full cast | `droppres`'s or `markpass`'s counts per platform in the cleaned data (`clean/droppres/<stem>.platforms.tsv`, or `clean/markpass/<stem>.casts.platforms.tsv`), with its first and last cast, and its split casts whose downcast kept was stored out of order (`n_kept_unsorted`; empty without split casts) |
 | `passes_profiles` | dataset, `cast_pass`, `mixed_by` | ctddump 0.41's pass marks on the profiles nrtqclib tested (see [Merged passes and upcasts](#merged-passes-and-upcasts)): `n_profiles`, `n_obs`, `n_platforms`. Every group, CORA and land included |
@@ -271,6 +271,7 @@ name or columns.
 | `passes_severity` | dataset, `pass_severity`, `cast_pass`, `pass_reason` | ctddump 0.42's errors and warnings on the profiles nrtqclib tested, by reason as written (see [Pass errors and warnings](#pass-errors-and-warnings)): `n_profiles`, `n_obs`, `n_platforms` |
 | `passes_status` | dataset, `data_mode` (declared: `nrt`, `delayed`, `unknown`), `cast_pass`, `paired`, variable | Levels at sea with a value (`n_obs`) and per agreement category (`n_{status}`). `paired`: the profile is one of a climb and its own dive. Land profiles are left out |
 | `passes_items` | the same, and nrtqclib item | Levels with a value the item fails (`n_flagged`, flag above 1) and those of them the input does not flag bad (`n_flagged_only`); a profile-wide item (`pressure_increasing`) is counted under each variable |
+| `passes_merge_test` | dataset, zigzag setting (`zigzag_min_offset`, `zigzag_min_run`, `zigzag_max_smoothness`), kind of merge | The merge test behind the setting ([The merge test](#the-merge-test)): `chosen` (ctddump's setting), `kind`, `n_tried`, `n_found`, `share`. Settings in `rules.passes.merge_test` |
 | `passes_settings` | dataset | `markpass`'s settings and counts in the cleaned data (`clean/markpass/<stem>.summary.tsv`): `upcast`, `repeat_*`, `zigzag_*`, `branches_*`, `dense_*`, `n_profiles`, `n_down`, `n_up`, `n_mixed`, `n_stored`, `n_repeat`, `n_zigzag`, `n_branches`, `n_dense`, `n_platforms`, `n_error`, `n_warning` |
 | `passes_measures` | dataset, `cast_pass`, `found`, variable, `measure`, `bin_lo` | What `markpass`'s tests measured on every `up` and `mixed` profile it lists (`clean/markpass/<stem>.profiles.tsv`, before `dropna` and `dedup`), binned (`rules.passes.measure_bins`): `zigzag_run` (the longest run, levels) and `zigzag_smoothness` (of runs of four or more) per variable, `repeat_share` (repeated levels over levels with a temperature). `found`: the test is in the profile's `mixed_by`. `n_profiles` |
 | `direction_files` | dataset | ctddump 0.42's source files with and without a `DIRECTION` variable (`convert/upcast/<stem>.direction_files.tsv`): `n_files`, `n_files_with`, `n_files_without`, and their records by mark, `n_records`, `n_a`, `n_d`, `n_u`, `n_fill`, `n_none`. Whole files, before the region and QC filters |
@@ -303,8 +304,8 @@ name or columns.
 | `depth_land_cause` | dataset, likely cause | land profiles and their distinct positions: `whole_degrees` (both coordinates whole degrees), `shore` (at most 5 m up and 1 km from the coast), `low_far` (as low, further out), `inland` (higher), tested in that order |
 | `input_flags` | dataset, variable, input flag, whether the profile has a `position_qc` | observations, over every profile: land, delayed mode and the rest |
 | `dm_groups` | dataset, variable, data mode, group | profiles, observations and the variable's agreement counts |
-| `dm_share_hist` | dataset, variable, data mode, share bin | profiles by input-only share; exactly 0 and exactly 1 are bins of their own |
-| `dm_threshold` | dataset, variable, data mode, threshold | profiles at or above it |
+| `dm_share_hist` | dataset, variable, data mode, share bin | profiles by input-only share; exactly 0 and exactly 1 are bins of their own. Only the profiles `dm_groups` files by data mode (not on land, not merged passes, not upcasts), so its NRT profiles at `data_mode.estimated.min_share` or more are `dm_groups`'s `estimated_delayed` |
+| `dm_threshold` | dataset, variable, data mode, threshold | profiles at or above it, of the same profiles as `dm_share_hist` |
 | `dm_estimated_platforms` | platform and variable with an estimated profile | its profiles, candidates, estimated and declared delayed ones |
 | `dm_estimated_profiles` | profile estimated for either variable | its counts, and per variable its share and whether it is estimated |
 | `dm_probable_obs` | dataset, variable, input flag 2 or 3, the observation's own data mode, group, nrtqclib bad | observations at sea, and how many each nrtqclib check failed (`fail_{item}`) |
@@ -453,9 +454,11 @@ merges.
 | `upcast_trimmed` | A full cast in one record (`droppres`'s `one_record`): its levels after the deepest were dropped, and the downcast is left. |
 | `upcast_dropped` | A cast split over records (`split_records`): its upcast records were dropped, and the downcast records are left, stored in order. |
 | `upcast_dropped_unsorted` | The same, but a downcast record kept was itself stored out of order ([The downcast kept](#the-downcast-kept)). |
-| `split_by_mark` | A cast of a `D` and an `A` record stored the same way, which only the direction mark tells apart (`split_by_mark`, ctddump 0.41): the `D` record is left as the downcast. |
+| `split_by_mark` | A cast of a `D` and an `A` record stored the same way, which only the direction mark tells apart (`split_by_mark`, ctddump 0.41): the `D` record is left as the downcast, stored in order. |
+| `split_by_mark_unsorted` | The same, but the `D` record kept was itself stored out of order ([The downcast kept](#the-downcast-kept)). |
 | `upcast_only` | Upcast records only (`up_only`): kept and sorted, as the only copy. |
 | `kept_whole` | A full cast kept with both passes (`kept_whole`), because its upcast holds the only temperature or salinity: the sort interleaves them, as before ctddump 0.38. |
+| `cast_mixed` | A full cast of any case whose profile ctddump 0.41 marked `mixed` (`cast_pass`): what nrtqclib tested is not one downcast. A cast in one record was left whole, because its record holds more passes than one downcast and one upcast, or a part would have lost a variable; a split cast mostly had its upcast records kept apart, but its downcast record itself holds several passes. The sort interleaves them. ctddump's cast list still files the cast under its case, with the levels it would have kept and cut; `cast_case` keeps that case. Decided before the other cast orders, so every `kept_whole` cast is here too. |
 | `upcast_apart` | The upcast of a full cast, which ctddump 0.41 keeps as a profile of its own (`cast_pass` `up`) instead of dropping it. |
 | empty | The dataset has neither list (ctddump before 0.37). |
 
@@ -472,9 +475,25 @@ other values.
 
 ctddump 0.38 to 0.40 kept the downcast of a full down-and-up CTD cast and
 dropped its upcast, so that the sort no longer interleaves the two passes;
-0.41 keeps the upcast as a profile of its own instead (`markpass`, which
-replaces `droppres` at the same point and lists the casts in
-`clean/markpass/<stem>.casts.profiles.tsv`). The upcast kept apart shares
+0.41 keeps the upcast as a profile of its own instead. Since 0.41 the
+upcast becomes that profile at the merge (`concat convert` keeps the levels
+`markpres` marked apart, with the downcast's platform, time and position),
+so it is counted from `convert` on; `markpass`, which replaces `droppres` at
+the same point, marks it `up`, drops nothing, and lists the casts in
+`clean/markpass/<stem>.casts.profiles.tsv`. Not every cast listed leaves
+one downcast: a record holding more passes than a downcast and an upcast,
+or a cast whose parts would not each keep their variables, stays one
+profile, which `markpass` marks `mixed` (by `stored`). The list still files
+the cast under its case, with the levels it would have kept and cut, so
+`analyse` files such a cast `cast_mixed` instead (in mo_gl, 104 of the 114
+one-record casts tested, left whole, and 158 of the 5,701 split ones,
+whose downcast record holds several passes; 63 of the latter still had
+their upcast kept apart). No step drops an upcast as
+such: `dropna` and `dedup` drop a few, as they drop any profile with no
+value left or a duplicate (in mo_gl of `data-2026-12-11`, 5,933 upcasts at
+`markpass`, 5,933 after `dropna`, 5,894 after `dedup`). The names
+`upcast_trimmed`, `upcast_dropped` and `n_upcast_dropped` date from 0.38,
+when the upcast was dropped: they now name the downcast of such a cast. The upcast kept apart shares
 its downcast's file, platform, time and position, so `analyse` matches a
 cast, and a source profile of the pressure order list, to the profile that
 is not `up`, except a cast of upcast records only, and files the upcast
@@ -490,7 +509,10 @@ position within 0.0001°, one to one, else it stops; a cast that matches
 nothing was dropped by `dropna` or `dedup`. The case decides `pres_order`
 ([The stored pressure order](#the-stored-pressure-order)); the settings of
 the check are in `rules.pres_order.upcast_settings` of `meta.json`, per
-dataset, and the case of each order in `cast_orders` and `case_labels`.
+dataset (`upcast`: what became of the upcasts, `markpass`'s `keep` or
+`drop`, else `markpres`'s value for 0.38 to 0.40; `markpres_upcast`:
+`markpres`'s own value, whose `drop` since 0.41 means only that it marked
+the upcasts), and the case of each order in `cast_orders` and `case_labels`.
 
 ### The downcast kept
 
@@ -504,7 +526,11 @@ record is stored out of order when the pressure order list
 (`convert/checkpres/<stem>.profiles.tsv`, over whole files) holds it, on
 the same file, platform and `profile_no`; its `max_decrease` is the largest
 step back. Such a cast is filed `upcast_dropped_unsorted`, the others
-`upcast_dropped`. A cast in one record (`upcast_trimmed`) cannot be told
+`upcast_dropped`. A cast told apart by the direction mark (`split_by_mark`)
+is read the same way, its `D` record the downcast kept: filed
+`split_by_mark_unsorted` when the list holds it, else `split_by_mark` (in
+`data-2026-12-11`, all seven of mo_gl's are in order). `meta.json` maps each
+case to its out of order order in `rules.pres_order.unsorted_orders`. A cast in one record (`upcast_trimmed`) cannot be told
 this way: its downcast and its upcast are one record, which the list always
 holds.
 
@@ -549,6 +575,31 @@ groups the levels by declared data mode, pass and pairing, never by
 profile (`passes_status`, `passes_items`). A climb is paired with its own
 dive when exactly one `down` profile shares its dataset, platform,
 `profile_timestamp` and position, and that downcast has no other climb.
+
+### The merge test
+
+`zigzag`'s settings (a = 0.02, m = 10, c = 0.5: `zigzag_min_offset`,
+`zigzag_min_run`, `zigzag_max_smoothness`) were chosen on merges built from
+real profiles with a known answer. `passes_merge_test` runs that test on
+the current data (`src/nrtqc_diff/merge_test.py`). Per product, 500
+profiles stored in order (`pres_order` `monotonic`, `cast_pass` `down`, 40
+to 2,000 levels in nrtqclib's output) are drawn with a fixed seed, and each
+is tried as it is and merged:
+
+| Kind | The profile tried |
+| --- | --- |
+| `single` | As it is. Any mark is wrong, or a real merge delivered sorted: an upper limit on wrong marks. |
+| `denser` | Merged with a copy of itself half a level off (the median step), values interpolated: a denser smooth profile. Must never be marked. |
+| `passes_0_02`, `passes_0_05`, `passes_0_1` | The same, the copy 0.02, 0.05 or 0.1 higher in temperature and salinity: two passes of one cast that far apart. |
+| `nearby_3h`, `nearby_3_24h` | Sorted together with the next profile of its platform that could have been drawn, taken within 3 h, or 3 to 24 h after it, both cut to the pressure range they share: two casts merged. |
+
+Each is sorted by pressure and run through the zigzag test, a port of the
+reference ctddump ported (`src/passes.rs`, `zigzag`), on temperature and
+salinity apart; it is found when either is marked. The table has one row
+per product, setting of `rules.passes.merge_test.settings` and kind:
+`n_tried`, `n_found`, `share`, and `chosen` for ctddump's setting. Only
+the zigzag test is run: `repeat`, `branches` and `dense` are not part of
+it.
 
 ### Pass errors and warnings
 

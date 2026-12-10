@@ -68,8 +68,10 @@ Anything else is sorted as before: records stored bottom up, small steps
 back from ship heave, a stray level, or a record too short to tell.
 [`droppres`](https://aiqc-hub.github.io/ctddump/commands/droppres.html)
 dropped the marked levels after the QC and region filters and before the
-other cleaning steps, and since 0.41 `markpass` keeps them apart at the
-same point, so its counts are those of the data that is kept.
+other cleaning steps. Since 0.41 the merge keeps the marked levels apart
+as a profile of their own, and `markpass`, at `droppres`'s point, marks
+that profile an upcast and drops nothing; its cast counts are those of the
+data that is kept.
 
 ```{ojs}
 settings = Object.entries(orderRules.upcast_settings ?? {})
@@ -180,11 +182,18 @@ What each order means for the tests:
   mark**: what nrtqclib tested is the downcast alone, in the order it was
   measured. A downcast trimmed from a record may still step back here and
   there; the reports cannot tell, since its record also held the upcast.
-- **Down and up records, downcast out of order**: the downcast alone, but
-  stored with steps back, which the sort reorders, as for a single record
-  stored down and up.
+- **Down and up records, downcast out of order**, and the same **told apart
+  by the direction mark**: the downcast alone, but stored with steps back,
+  which the sort reorders, as for a single record stored down and up.
 - **Upcast records only**: a single pass, turned the right way round; like a
   profile stored bottom up.
+- **Full cast left whole, marked mixed**: a cast of any of the cases above
+  whose profile ctddump 0.41 marked mixed, so it is not one downcast. A
+  cast in one record was not cut, because the record holds more passes
+  than a downcast and an upcast, or a part would have lost a variable; a
+  split cast's downcast record holds several passes itself. Its passes are
+  interleaved by the sort, and it is in the Merged passes group, out of
+  the NRT comparisons below.
 - **Upcast kept apart**: the upcast of a full cast, which ctddump 0.41 keeps
   as a profile of its own. It is in the Upcast group, like the upcast
   records only, and out of the NRT comparisons below.
