@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-10
+
 ### Added
 
 - **`passes_merge_test`:** the merge test behind ctddump's interleaved
