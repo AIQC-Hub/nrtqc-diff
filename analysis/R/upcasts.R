@@ -18,8 +18,10 @@ order_colours <- c(
   "Down and up records, downcast in order" = "#1baf7a",
   "Down and up records, downcast out of order" = "#0b6e4f",
   "Down and up records told apart by the direction mark" = "#8fd4b8",
+  "Down and up records told apart by the direction mark, downcast out of order" = "#4f9c80",
   "Upcast records only" = "#7d5ba6",
   "Full cast kept whole" = "#333333",
+  "Full cast left whole, marked mixed" = "#e07b91",
   "Upcast kept apart" = "#b39ddb"
 )
 order_label <- function(key) {

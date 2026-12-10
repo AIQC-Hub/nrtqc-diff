@@ -18,6 +18,7 @@ from nrtqc_diff.analyse import (
     classify,
     clear_bands,
     cora_tables,
+    data_mode_tables,
     delayed_comparisons,
     dropped_tables,
     input_flag_table,
@@ -37,6 +38,7 @@ from nrtqc_diff.analyse import (
 )
 from nrtqc_diff.build import build_site_data
 from nrtqc_diff.config import VariableSpec, read_config
+from nrtqc_diff.flags import STATUSES
 from nrtqc_diff.reports import (
     CTDDUMP_STEPS_BEFORE_0_38,
     _with_kept_order,
@@ -540,17 +542,25 @@ def test_the_cube_keeps_the_stored_pressure_order(analysed):
         "upcast_dropped",
         "upcast_dropped_unsorted",
         "split_by_mark",
+        "split_by_mark_unsorted",
         "upcast_only",
         "kept_whole",
+        "cast_mixed",
         "upcast_apart",
     ]
+    assert meta["rules"]["pres_order"]["unsorted_orders"] == {
+        "split_records": "upcast_dropped_unsorted",
+        "split_by_mark": "split_by_mark_unsorted",
+    }
     assert meta["rules"]["pres_order"]["cast_orders"]["kept_whole"] == "kept_whole"
     assert "upcast_dropped_unsorted" in meta["rules"]["pres_order"]["cast_order_values"]
     assert meta["rules"]["pres_order"]["case_labels"]["split_records"] == (
         "Down and up records, upcast dropped"
     )
+    # ctddump 0.38 to 0.40: no markpass summary, so markpres's own value.
     assert meta["rules"]["pres_order"]["upcast_settings"]["one"] == {
         "upcast": "drop",
+        "markpres_upcast": "drop",
         "min_upcast_levels": 5.0,
         "min_upcast_rise": 0.5,
         "min_upcast_dbar": 5.0,
@@ -567,6 +577,7 @@ def test_the_upcast_reports_are_read(analysed):
         "kept_whole",
     ]
     by_case = {row["case"]: row for row in casts.iter_rows(named=True)}
+    assert all(row["n_tested_mixed"] == 0 for row in by_case.values())
     # In the cleaned data: GONE's cast, which dedup dropped, and FEW's, tested.
     assert (by_case["one_record"]["n_casts"], by_case["one_record"]["n_tested"]) == (
         1,
@@ -663,24 +674,32 @@ def test_a_split_cast_is_unsorted_when_a_kept_record_is_listed(tmp_path):
         "F\tA\t5\tnon_monotonic\t0.2\n"
         # The upcast record dropped is listed too; it does not count.
         "F\tB\t8\treversed\t40\n"
-        "F\tC\t1\tnon_monotonic\t3\n",
+        "F\tC\t1\tnon_monotonic\t3\n"
+        # A D record told apart by the mark, stored out of order itself.
+        "F\tD\t2\tnon_monotonic\t1.5\n",
         encoding="utf-8",
     )
     casts = pl.DataFrame(
         {
-            "filename": ["F", "F", "F"],
-            "platform_code": ["A", "B", "C"],
-            "profile_no": ["4,5,6", "7, 8", "1"],
-            "profile_no_dropped": ["6", "8", None],
-            "case": ["split_records", "split_records", "one_record"],
+            "filename": ["F", "F", "F", "F", "F"],
+            "platform_code": ["A", "B", "C", "D", "E"],
+            "profile_no": ["4,5,6", "7, 8", "1", "1,2", "1,2"],
+            "profile_no_dropped": ["6", "8", None, "1", "1"],
+            "case": [
+                "split_records",
+                "split_records",
+                "one_record",
+                "split_by_mark",
+                "split_by_mark",
+            ],
         }
     )
     kept = _with_kept_order(casts, str(order))
-    assert kept["kept_unsorted"].to_list() == [True, False, None]
-    assert kept["kept_max_decrease"].to_list() == [0.2, None, None]
+    assert kept["kept_unsorted"].to_list() == [True, False, None, True, False]
+    assert kept["kept_max_decrease"].to_list() == [0.2, None, None, 1.5, None]
     # Without a list nothing can be told.
     unknown = _with_kept_order(casts, str(tmp_path / "missing.tsv"))
-    assert unknown["kept_unsorted"].null_count() == 3
+    assert unknown["kept_unsorted"].null_count() == 5
 
 
 def test_a_split_cast_with_an_unsorted_downcast_is_filed_apart():
@@ -708,6 +727,14 @@ def test_a_split_cast_with_an_unsorted_downcast_is_filed_apart():
         "upcast_dropped",
     ]
     assert counts["upcast_dropped_unsorted"] == 1 and counts["upcast_dropped"] == 1
+    # The same for a cast told apart by the direction mark.
+    marked = casts.with_columns(pl.lit("split_by_mark").alias("case"))
+    orders, counts = pressure_orders(profiles, None, marked)
+    assert orders["pres_order"].to_list() == [
+        "split_by_mark_unsorted",
+        "split_by_mark",
+    ]
+    assert counts["split_by_mark_unsorted"] == 1 and counts["split_by_mark"] == 1
 
 
 def test_before_ctddump_0_38_the_steps_keep_their_old_order(tmp_path):
@@ -876,8 +903,10 @@ def test_a_listed_profile_is_told_by_its_file_time_and_position():
         "upcast_dropped": 0,
         "upcast_dropped_unsorted": 0,
         "split_by_mark": 0,
+        "split_by_mark_unsorted": 0,
         "upcast_only": 0,
         "kept_whole": 0,
+        "cast_mixed": 0,
         "upcast_apart": 0,
     }
 
@@ -933,6 +962,15 @@ def test_an_upcast_kept_apart_leaves_both_lists_to_its_downcast():
     }
     assert counts["non_monotonic"] == 1
     assert counts["upcast_apart"] == 1
+    # A cast ctddump left whole, marked mixed, was not cut: filed apart
+    # from the downcasts, its case kept.
+    whole = profiles.filter(pl.col("profile_no") != 2).with_columns(
+        pl.Series("cast_pass", ["mixed", "up"])
+    )
+    orders, counts = pressure_orders(whole, listed, casts)
+    assert orders["pres_order"].to_list() == ["cast_mixed", "upcast_only"]
+    assert orders["cast_case"].to_list() == ["one_record", "up_only"]
+    assert counts["cast_mixed"] == 1 and counts["upcast_trimmed"] == 0
     # Without the cast list, the order list alone files the downcast.
     alone, _ = pressure_orders(profiles, listed)
     assert alone.filter(pl.col("profile_no") == 1)["pres_order"].to_list() == [
@@ -1172,6 +1210,47 @@ def test_each_variable_is_estimated_on_its_own(tmp_path):
     assert rows["BOTH"]["temp_group"] == "land"
     assert rows["DM"]["temp_group"] == "delayed"
     assert [g["key"] for g in ANALYSIS_GROUPS][:3] == ["land", "mixed", "up"]
+
+    # The share histogram and thresholds count only the profiles filed by
+    # data mode: the merged passes (SAL) and the upcast are left out, so the
+    # NRT profiles at 0.6 or more are the estimated_delayed group.
+    upcast = profiles.filter(pl.col("platform_code") == "BOTH").with_columns(
+        pl.lit("UP").alias("platform_code")
+    )
+    counted = (
+        pl.concat([profiles, upcast])
+        .with_columns(
+            pl.Series("cast_pass", ["mixed", "down", "down", "up"]),
+            pl.lit(10).alias("n_obs"),
+            pl.lit("R").alias("region"),
+            pl.lit("P").alias("product"),
+            pl.lit("A").alias("label"),
+            *[
+                pl.lit(0).alias(f"{v}_n_{key}")
+                for v in ("temp", "psal")
+                for key in [st["key"] for st in STATUSES] + ["flag2", "flag3"]
+                if key != "original_only"
+            ],
+        )
+        .pipe(classify, config, config.analyses)
+    )
+    tables = data_mode_tables(counted, config, config.analyses)
+    for variable in ("temp", "psal"):
+        hist = tables["dm_share_hist"].filter(
+            (pl.col("variable") == variable)
+            & (pl.col("data_mode") == "nrt")
+            & (pl.col("bin_lo") >= 0.6)
+        )
+        groups = tables["dm_groups"].filter(
+            (pl.col("variable") == variable) & (pl.col("group") == "estimated_delayed")
+        )
+        assert hist["n_profiles"].sum() == groups["n_profiles"].sum() == 1
+    threshold = tables["dm_threshold"].filter(
+        (pl.col("variable") == "psal")
+        & (pl.col("data_mode") == "nrt")
+        & (pl.col("threshold") == 0.6)
+    )
+    assert threshold["n_profiles"].sum() == 1
 
 
 def test_paired_casts_are_compared_level_by_level_with_cora(tmp_path):

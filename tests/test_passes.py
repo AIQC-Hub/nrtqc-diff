@@ -13,6 +13,7 @@ from nrtqc_diff.passes import (
     pass_profile_table,
     pass_severity_table,
 )
+from nrtqc_diff.reports import upcast_settings
 
 LABELS = {"region": "R", "product": "P", "label": "L"}
 
@@ -217,3 +218,27 @@ def test_markpass_reports_are_read(tmp_path):
     assert smooth["n_profiles"].sum() == 1
     # No markpass reports, as before ctddump 0.41.
     assert markpass_settings(config, str(tmp_path / "none")).height == 0
+
+
+def test_upcast_setting_follows_markpass(tmp_path):
+    # markpres writes drop (it marked the upcasts), markpass keep: the
+    # upcasts were kept apart, and meta.json says so.
+    reports = tmp_path / "report"
+    marked = reports / "convert" / "upcast"
+    marked.mkdir(parents=True)
+    (marked / "nrt_a.summary.tsv").write_text(
+        "upcast\tmin_upcast_levels\tmin_upcast_rise\tmin_upcast_dbar\n"
+        "drop\t5\t0.5\t5\n",
+        encoding="utf-8",
+    )
+    passes = reports / "clean" / "markpass"
+    passes.mkdir(parents=True)
+    (passes / "nrt_a.summary.tsv").write_text("upcast\tn_profiles\nkeep\t3\n")
+    settings = upcast_settings(_config(tmp_path), str(reports))
+    assert settings["a"] == {
+        "upcast": "keep",
+        "markpres_upcast": "drop",
+        "min_upcast_levels": 5.0,
+        "min_upcast_rise": 0.5,
+        "min_upcast_dbar": 5.0,
+    }
