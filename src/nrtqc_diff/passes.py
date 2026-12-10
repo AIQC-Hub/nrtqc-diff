@@ -36,6 +36,7 @@ from nrtqc_diff.flags import (
     original_flag,
     status_predicates,
 )
+from nrtqc_diff.merge_test import merge_test_rules
 from nrtqc_diff.order import settled
 
 #: ctddump's per-profile pass marks, in the order the tables show them.
@@ -611,4 +612,5 @@ def pass_rules() -> Dict[str, Any]:
         "reasons": PASS_REASONS,
         "measure_bins": MEASURE_BINS,
         "pair_keys": PAIR_KEYS,
+        "merge_test": merge_test_rules(),
     }

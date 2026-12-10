@@ -41,7 +41,7 @@ _DROPPRES_STEP = {
 _MARKPASS_STEP = {
     "dir": "clean/markpass",
     "key": "markpass",
-    "label": "Upcasts kept apart, passes marked",
+    "label": "Passes marked",
 }
 _DROPNA_STEP = {
     "dir": "clean/dropna",
@@ -66,8 +66,10 @@ CTDDUMP_STEPS: List[Dict[str, str]] = [
 ]
 
 #: The steps of ctddump 0.41 and later, where ``markpass`` replaces
-#: ``droppres``: it keeps a separable upcast as a profile of its own and
-#: marks every profile's passes (``cast_pass``), dropping nothing.
+#: ``droppres``: it marks every profile's passes (``cast_pass``) and, with
+#: ``--upcast keep`` (the default), drops nothing. The upcast of a full cast
+#: is a profile of its own from the merge (``concat convert``) on, so it is
+#: already counted at ``convert``; ``markpass`` only marks it ``up``.
 CTDDUMP_STEPS_0_41: List[Dict[str, str]] = [
     _CONVERT_STEP,
     _DROPQC_STEP,
@@ -101,6 +103,10 @@ CAST_CASES: List[str] = [
     "up_only",
     "kept_whole",
 ]
+
+#: The cases of a cast split over records, whose downcast records kept can
+#: themselves be stored out of order.
+SPLIT_CASES: List[str] = ["split_records", "split_by_mark"]
 
 #: The counts of an upcast summary (``markpres`` over whole files, or
 #: ``droppres`` in the cleaned data), as written there.
@@ -851,7 +857,8 @@ def _with_kept_order(casts: pl.DataFrame, order_path: str) -> pl.DataFrame:
     with whether the downcast kept of each split cast was itself stored out
     of order.
 
-    A split cast's ``profile_no`` lists its records and
+    A split cast (``split_records``, or ``split_by_mark``, whose ``D``
+    record is kept) lists its records in ``profile_no`` and
     ``profile_no_dropped`` the upcast records dropped; the rest are the
     downcast records kept. A kept record is stored out of order when the
     pressure order list (``convert/checkpres/<stem>.profiles.tsv``, over
@@ -864,10 +871,10 @@ def _with_kept_order(casts: pl.DataFrame, order_path: str) -> pl.DataFrame:
     :return: ``casts`` with ``kept_unsorted`` (bool: a kept record is in the
              list) and ``kept_max_decrease`` (dbar: the largest step back in
              pressure of the kept records, null when none steps back), both
-             null for the cases other than ``split_records`` and when there
-             is no list.
+             null for the cases other than :data:`SPLIT_CASES` and when
+             there is no list.
     """
-    split = pl.col("case") == "split_records"
+    split = pl.col("case").is_in(SPLIT_CASES)
     if not os.path.isfile(order_path):
         return casts.with_columns(
             pl.lit(None, pl.Boolean).alias("kept_unsorted"),
@@ -945,13 +952,13 @@ def _cast_counts(table: pl.DataFrame, prefix: str) -> pl.DataFrame:
     )
     known = (
         table["kept_unsorted"].is_not_null().any()
-        or not (table["case"] == "split_records").any()
+        or not table["case"].is_in(SPLIT_CASES).any()
     )
     return (
         cases.join(counts, on="case", how="left")
         .with_columns(pl.exclude("case", unsorted).fill_null(0))
         .with_columns(
-            pl.when((pl.col("case") == "split_records") & pl.lit(known))
+            pl.when(pl.col("case").is_in(SPLIT_CASES) & pl.lit(known))
             .then(pl.col(unsorted).fill_null(0))
             .alias(unsorted)
         )
@@ -969,7 +976,8 @@ def upcast_table(config: BuildConfig, reports: str) -> pl.DataFrame:
     The analyses add how many of the cleaned casts nrtqclib tested, after
     ``dropna`` and ``dedup``.
 
-    For split casts, ``n_kept_unsorted`` and ``n_files_kept_unsorted`` count
+    For split casts (:data:`SPLIT_CASES`), ``n_kept_unsorted`` and
+    ``n_files_kept_unsorted`` count
     those whose downcast kept was itself stored out of order (see
     :func:`_with_kept_order`), and ``kept_decrease_median`` is the median of
     their largest steps back (dbar), in the cleaned data.
@@ -1112,7 +1120,7 @@ def upcast_platform_table(config: BuildConfig, reports: str) -> pl.DataFrame:
         casts_path = cast_list_path(reports, spec.source, "profiles")
         unsorted = (
             _with_kept_order(_read_tsv(casts_path), _order_list_path(spec, reports))
-            .filter(pl.col("case") == "split_records")
+            .filter(pl.col("case").is_in(SPLIT_CASES))
             .group_by("platform_code")
             .agg(pl.col("kept_unsorted").sum().cast(pl.Int64).alias("n_kept_unsorted"))
             if os.path.isfile(casts_path)
@@ -1134,7 +1142,10 @@ def upcast_platform_table(config: BuildConfig, reports: str) -> pl.DataFrame:
             )
             .join(unsorted, on="platform_code", how="left")
             .with_columns(
-                pl.when(pl.col("n_split_records") > 0)
+                pl.when(
+                    (pl.col("n_split_records") > 0)
+                    | (pl.col("n_split_by_mark").fill_null(0) > 0)
+                )
                 .then(pl.col("n_kept_unsorted").fill_null(0))
                 .alias("n_kept_unsorted")
             )
@@ -1275,10 +1286,18 @@ def upcast_settings(config: BuildConfig, reports: str) -> Dict[str, Dict[str, An
     The settings ``markpres``'s upcast check ran with, per dataset, from
     ``convert/upcast/<stem>.summary.tsv``, for ``meta.json``.
 
+    ``upcast`` is what became of the upcasts: ``markpass``'s ``upcast``
+    (``clean/markpass/<stem>.summary.tsv``, ctddump 0.41 and later; ``keep``
+    by default), else ``markpres``'s. ``markpres_upcast`` is ``markpres``'s
+    own value, whose ``drop`` since 0.41 means only that it marked the
+    upcasts, which the merge then keeps apart (``keep`` marks nothing, and
+    the passes are sorted together as before 0.38).
+
     :param config: The build configuration.
     :param reports: The ctddump ``report`` directory.
-    :return: ``{dataset id: {upcast, min_upcast_levels, min_upcast_rise,
-             min_upcast_dbar}}``, for the datasets with a summary.
+    :return: ``{dataset id: {upcast, markpres_upcast, min_upcast_levels,
+             min_upcast_rise, min_upcast_dbar}}``, for the datasets with a
+             summary.
     """
     settings: Dict[str, Dict[str, Any]] = {}
     for spec in _sourced(config):
@@ -1286,8 +1305,18 @@ def upcast_settings(config: BuildConfig, reports: str) -> Dict[str, Dict[str, An
         if not os.path.isfile(path):
             continue
         row = _read_tsv(path).row(0, named=True)
+        marked = row.get("upcast")
+        passes = os.path.join(
+            reports, "clean", "markpass", f"{spec.source}.summary.tsv"
+        )
+        kept = (
+            _read_tsv(passes).row(0, named=True).get("upcast")
+            if os.path.isfile(passes)
+            else None
+        )
         settings[spec.id] = {
-            "upcast": row.get("upcast"),
+            "upcast": kept if kept is not None else marked,
+            "markpres_upcast": marked,
             **{c: float(row[c]) for c in UPCAST_SETTING_COLUMNS},
         }
     return settings
