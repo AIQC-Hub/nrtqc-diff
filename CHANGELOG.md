@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.2] - 2026-12-13
+
 ### Changed
 
 - **Flag 7 is "nominal value"** on the Input QC flags page, as the
