@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.1] - 2026-12-13
+
 ### Changed
 
 - **Values stored to 0.1 are counted apart (A28).** `coarse_resolution`
