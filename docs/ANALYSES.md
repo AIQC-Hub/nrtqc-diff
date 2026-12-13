@@ -329,7 +329,7 @@ name or columns.
 | `classes_platforms` | dataset, side, class, platform: the ten with the most profiles in the class | profiles, one-sided levels, and the platform's share of the class's profiles |
 | `classes_labelled` | labelled profile (`label_id`) and its published match | `dataset_id`, `label`, `profile_id` (empty when not published) and the profile's class columns |
 | `classes_validation` | label, side, class (`not_published` when the build left the profile out; empty when the side flags no level of it alone) | labelled profiles (`n_profiles`): a label matching several published profiles counts each |
-| `profile_issues` | dataset, issue (`other` for a profile with at least one of the five graded nowhere else, `any` for one with at least one of all nine) | compared profiles in the product (`n_compared`), those with the issue (`n_profiles`, `share`), and how the flags treat them: no level flagged by either side (`n_neither`, `share_neither`), by the producer only (`n_original_only`), by nrtqclib only (`n_nrtqclib_only`), by both (`n_both`); and those the producer flags no level of bad, levels without a value included (`n_original_none`). Every compared profile, published or not (see [Profile issues](#profile-issues)) |
+| `profile_issues` | dataset, issue (`other` for a profile with at least one of the four graded nowhere else, `any` for one with at least one of the eight but `coarse_resolution`, which is counted apart) | compared profiles in the product (`n_compared`), those with the issue (`n_profiles`, `share`), and how the flags treat them: no level flagged by either side (`n_neither`, `share_neither`), by the producer only (`n_original_only`), by nrtqclib only (`n_nrtqclib_only`), by both (`n_both`); and those the producer flags no level of bad, levels without a value included (`n_original_none`). Every compared profile, published or not (see [Profile issues](#profile-issues)) |
 | `examples_levels` | level of an example profile named in `analyses.examples.levels`, in stored order | the example (`example_id`, `case`), the dataset, the profile (`platform_code`, `profile_no`), its source record and the level's index in it (`filename`, `src_profile_no`, `src_observation_no`), the level by pressure (`observation_no`), the `DIRECTION` mark (`direction`, empty without the variable), ctddump's `cast_pass`, `mixed_by` and `bad_value`, pressure and its producer flag, then per variable the value, the producer flag and nrtqclib's (see [Example profiles](#example-profiles)) |
 | `profile_issue_examples` | dataset, issue, kind (`neither`, `flagged`), example | up to three profiles of each kind with the most of the issue (`measure`, `value`): platform, profile number, `profile_id` when published, time, position, levels, `treatment`, every issue the profile has (`issues`) and `merged_by` |
 | `inversions_reasons` | dataset, `inversion_reason` | profiles with a density inversion reason (see [Density inversion reasons](#density-inversion-reasons)), their platforms and the levels nrtqclib alone flags for density inversion (`n_profiles`, `n_platforms`, `n_flagged`), and the same for the residual (`n_residual_profiles`, `n_residual_platforms`, `n_residual_flagged`) |
@@ -762,11 +762,20 @@ have its time or position flagged; the treatment reads the levels only.
 "No level flagged" is the trimming rule's opposite, so those profiles are
 exactly the ones the build leaves out.
 
-`other` is the union of the five issues no other item of the manuscript
-grades (`density_falls`, `pressure_repeats`, `level_copies`, `bad_value`,
-`coarse_resolution`; `meta.json` lists them as `rules.issues.other`), and
-`any` the union of all nine. A profile can have several issues, so neither
-is the sum of its members.
+`other` is the union of the four issues no other item of the manuscript
+grades (`density_falls`, `pressure_repeats`, `level_copies`, `bad_value`;
+`meta.json` lists them as `rules.issues.other`), and `any` the union of
+the eight issues but `coarse_resolution` (`rules.issues.any`). A profile
+can have several issues, so neither is the sum of its members.
+
+`coarse_resolution` is counted apart (`rules.issues.ungraded`), in
+neither union, since 0.29.1. Values stored to 0.1 are a property of the
+data, not an issue: they may be the precision the instrument gives. They
+still matter to the tests that compare a level with its neighbours, which
+read the 0.1 steps as changes in the water, so the issue keeps its row,
+its examples and its `strength`, and "Stored to 0.1" stays a class and a
+density inversion reason. In the Baltic NRT product it was most of
+`other` before.
 
 Two issues read the treatment with care. Since 0.24.0 a level without a
 value counts as "no input flag", whatever its producer flag, and the levels
@@ -774,7 +783,7 @@ holding Sea-Bird's bad value are such levels; so for `bad_value` the
 treatment says how the profile's other levels are flagged, and the
 producer's flags at the marker are in `levels_bad_value`. `n_neither +
 n_nrtqclib_only` is therefore the count of profiles with no bad producer
-flag (3, 4, 6 or 7) on the temperature or salinity of a level with a value.
+flag (3, 4 or 6) on the temperature or salinity of a level with a value.
 `n_original_none` counts the profiles with no bad producer flag on any
 level, those without a value included, which is what a user of the files
 sees; it is never more than the sum. Neither reads the pressure, time or

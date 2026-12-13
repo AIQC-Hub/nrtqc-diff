@@ -15,8 +15,10 @@ from typing import Any, Dict, List, Optional
 
 import yaml
 
-#: Flag values the IOC/Argo scheme treats as good.
-DEFAULT_BAD_FLAG_VALUES: List[int] = [3, 4, 6, 7]
+#: Input flag values counted as an anomaly: 3 (probably bad), 4 (bad) and 6
+#: (below detection limit, in the Copernicus in situ products). Their 7
+#: counts as good, as the Copernicus format treats it, with 2, 5 and 8.
+DEFAULT_BAD_FLAG_VALUES: List[int] = [3, 4, 6]
 
 #: Flag values that carry no judgement: 0 is "no QC performed" and 9 is
 #: "missing value". Neither says the observation is good, so neither may be

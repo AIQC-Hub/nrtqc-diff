@@ -65,7 +65,7 @@ def test_absolute_paths_are_left_alone(tmp_path):
 
 def test_bad_flag_values_default_to_the_argo_scheme(tmp_path):
     config = read_config(str(write_config(tmp_path)))
-    assert config.variables[0].bad_flag_values == [3, 4, 6, 7]
+    assert config.variables[0].bad_flag_values == [3, 4, 6]
 
 
 def test_label_falls_back_to_the_name(tmp_path):

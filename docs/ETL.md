@@ -74,7 +74,7 @@ variables:
     unit: degC                     # shown on the plot axis
     flag: temp_qc                  # the flag that came with the input
     nrt_flag: temp_nrt_flag        # the flag nrtqclib computed
-    bad_flag_values: [3, 4, 6, 7]  # input values counted as an anomaly
+    bad_flag_values: [3, 4, 6]     # input values counted as an anomaly
     missing_flag_values: [0, 9]    # input values that say nothing at all
 
 data_mode:                         # required

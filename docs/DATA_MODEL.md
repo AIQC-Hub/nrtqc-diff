@@ -62,8 +62,8 @@ use the scheme:
   lands here too.
 
 Anything not in either list is a judgement that the observation is usable:
-1 (good), 2 (probably good), 5 (value changed) and 8 (interpolated) all count
-as good. The computed flag always follows the IOC/Argo scheme, where anything
+1 (good), 2 (probably good), 5 (value changed), 7 and 8 (interpolated) all
+count as good. The computed flag always follows the IOC/Argo scheme, where anything
 above 1 is an anomaly, so it needs no list.
 
 `src/nrtqc_diff/flags.py` writes the rule once, as `status_predicates`, and
@@ -265,7 +265,7 @@ not on its flags alone, and then filed under its group.
       "name": "temp", "label": "Temperature", "unit": "degC",
       "flag": "temp_qc", "nrt_flag": "temp_nrt_flag",
       "status_column": "temp_status",
-      "bad_flag_values": [3, 4, 6, 7], "missing_flag_values": [0, 9]
+      "bad_flag_values": [3, 4, 6], "missing_flag_values": [0, 9]
     }
   ],
   "statuses": [
