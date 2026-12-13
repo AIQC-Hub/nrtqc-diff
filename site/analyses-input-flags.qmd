@@ -78,11 +78,15 @@ flagKey = (flag) => (flag === null ? "none" : `flag ${flag}`)
 
 // The site glosses only the values the IOC/Argo scheme fixes. The regional
 // reports also name 5 to 8, as the Copernicus in situ products use them,
-// and this page is about those products, so it names them too.
+// and this page is about those products, so it names them too. 7 is
+// "nominal value", as the products' user manual (CMEMS-INS-PUM-013-030-036,
+// issue 2.1) has it in every QC variable's flag_meanings; the regional
+// reports and the older EuroGOOS scale (2010, doi:10.13155/36230) call it
+// "in excess of quoted value".
 REPORT_MEANINGS = new Map([
   [5, "value changed"],
   [6, "below detection limit"],
-  [7, "in excess of quoted value"],
+  [7, "nominal value"],
   [8, "interpolated"]
 ])
 flagHeading = (flag) =>
@@ -109,9 +113,14 @@ meta === null ? app.analysesMissing() : html``
 ## The flags per product
 
 One row per product and variable. The flag values follow the IOC/Argo
-scheme, with the meanings of 5 to 8 as the regional reports give them for
-these products; pointing at a heading says how the rest of the site reads
-the value. "none" is an observation the input gives no flag at all.
+scheme, with the meanings of 5 to 8 as the Copernicus in situ products
+give them (product user manual CMEMS-INS-PUM-013-030-036, issue 2.1);
+pointing at a heading says how the rest of the site reads the value. 7 is
+"nominal value", which the regional reports call "in excess of quoted
+value", the name of the older EuroGOOS scale (2010,
+[doi:10.13155/36230](https://doi.org/10.13155/36230)). It counts as good,
+and no product compared here uses it. "none" is an observation the input
+gives no flag at all.
 
 ```{ojs}
 viewof flagUnit = Inputs.radio(["Share of the observations", "Observations"], {
@@ -140,7 +149,7 @@ meta ? table(withTotals, [
 ```{ojs}
 meta ? app.analysisFigure(
   "input_flags_shares",
-  "The observations each product flags other than 1 (good), as a share of all its observations, grouped the way the site reads them: bad (3, 4, 6), no flag (0 for no QC performed, 9 for a missing value, or none), and usable values marked otherwise (2 probably good, 5 changed, 7, 8 interpolated). The label is the total. Flag 1 is the rest of each product, too large to draw beside them.",
+  "The observations each product flags other than 1 (good), as a share of all its observations, grouped the way the site reads them: bad (3, 4, 6), no flag (0 for no QC performed, 9 for a missing value, or none), and usable values marked otherwise (2 probably good, 5 changed, 7 nominal value, 8 interpolated). The label is the total. Flag 1 is the rest of each product, too large to draw beside them.",
   "Stacked bars per product and variable of the share of observations with an input flag other than 1."
 ) : html``
 ```

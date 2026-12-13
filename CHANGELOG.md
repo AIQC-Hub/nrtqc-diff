@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Flag 7 is "nominal value"** on the Input QC flags page, as the
+  Copernicus in situ products' user manual (CMEMS-INS-PUM-013-030-036,
+  issue 2.1) names it. The page notes that the regional reports use the
+  older EuroGOOS name, "in excess of quoted value".
+
 ## [0.29.1] - 2026-12-13
 
 ### Changed
