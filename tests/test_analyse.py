@@ -1491,6 +1491,9 @@ def test_the_profile_issues_count_every_compared_profile(analysed):
     issues = table(analysed, "profile_issues")
     meta = json.loads((analysed / "meta.json").read_text(encoding="utf-8"))
     assert set(meta["rules"]["issues"]["issues"]) < set(issues["issue"])
+    rules = meta["rules"]["issues"]
+    assert rules["ungraded"] == ["coarse_resolution"]
+    assert "coarse_resolution" not in rules["other"] + rules["any"]
     assert issues["n_compared"].n_unique() == 1
     assert issues["n_compared"][0] == len(CASES)
     for row in issues.iter_rows(named=True):

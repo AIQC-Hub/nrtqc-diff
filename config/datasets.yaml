@@ -20,13 +20,13 @@ variables:
     unit: degC
     flag: temp_qc
     nrt_flag: temp_nrt_flag
-    bad_flag_values: [3, 4, 6, 7]
+    bad_flag_values: [3, 4, 6]
   - name: psal
     label: Salinity
     unit: PSU
     flag: psal_qc
     nrt_flag: psal_nrt_flag
-    bad_flag_values: [3, 4, 6, 7]
+    bad_flag_values: [3, 4, 6]
 
 # Where the observation-level data mode lives: `R` (real time), `A` (adjusted
 # in real time) or `D` (delayed mode), as ctddump writes it and nrtqclib

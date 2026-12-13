@@ -22,14 +22,16 @@ site:
   row_group_size: 100000
 
 # `bad_flag_values` covers the values the source calls an anomaly: 3 is
-# probably bad, 4 is bad, 6 and 7 are the dataset-specific bad values. The
+# probably bad, 4 is bad, 6 is the dataset-specific bad value. The
 # `nrt_qc_config.yaml` of the nrtqclib run counted only [4, 6, 7]; 3 is
-# included here because a value the source doubts is worth showing.
+# included here because a value the source doubts is worth showing, and 7
+# is left out because the Copernicus format counts it as good (it occurs in
+# none of the inputs).
 #
 # `missing_flag_values` covers the values that carry no judgement at all: 0 is
 # "no QC performed" and 9 is "missing value". They are reported as "no input
 # flag" rather than being counted as the two sources agreeing. The inputs use
-# the rest of the scheme too: 2 (probably good), 5 (value changed) and 8
+# the rest of the scheme too: 2 (probably good), 5 (value changed), 7 and 8
 # (interpolated) all mean the observation is usable, so they count as good.
 variables:
   - name: temp
@@ -37,14 +39,14 @@ variables:
     unit: degC
     flag: temp_qc
     nrt_flag: temp_nrt_flag
-    bad_flag_values: [3, 4, 6, 7]
+    bad_flag_values: [3, 4, 6]
     missing_flag_values: [0, 9]
   - name: psal
     label: Salinity
     unit: PSU
     flag: psal_qc
     nrt_flag: psal_nrt_flag
-    bad_flag_values: [3, 4, 6, 7]
+    bad_flag_values: [3, 4, 6]
     missing_flag_values: [0, 9]
 
 # Where the observation-level data mode lives: `R` (real time), `A` (adjusted

@@ -7,12 +7,14 @@ import polars as pl
 from nrtqc_diff.config import ClassRules, VariableSpec
 from nrtqc_diff.issues import (
     ANY_ISSUE,
+    ANY_ISSUES,
     EXAMPLES_PER_GROUP,
     ISSUES,
     ORIGINAL_ANY_COLUMN,
     OTHER_ISSUE,
     OTHER_ISSUES,
     TREATMENTS,
+    UNGRADED_ISSUES,
     issue_examples,
     issue_frame,
     issue_table,
@@ -91,7 +93,7 @@ ROWS = [
     {"n_obs_dup_pres": 7, ORIGINAL_ANY_COLUMN: True},
     {"n_obs_dup_copy": 3, "n_obs_dup_pres": 1},
     {"n_bad_value": 12, "psal_n_original_only": 1, "temp_n_nrtqclib_only": 1},
-    {"temp_on_step": 0.99},
+    {"temp_on_step": 0.99},  # stored to 0.1: counted apart
     {"density_fall": 0.01, "temp_on_step": 0.5},  # under both thresholds
 ]
 
@@ -114,9 +116,10 @@ def test_each_issue_is_found_whatever_the_flags():
         "bad_value": [9],
         "coarse_resolution": [10],
     }
-    assert frame.filter(pl.col(ANY_ISSUE))["profile_no"].to_list() == list(range(2, 11))
+    # Values stored to 0.1 (profile 10) are in neither union.
+    assert frame.filter(pl.col(ANY_ISSUE))["profile_no"].to_list() == list(range(2, 10))
     assert frame.filter(pl.col(OTHER_ISSUE))["profile_no"].to_list() == list(
-        range(6, 11)
+        range(6, 10)
     )
 
 
@@ -146,13 +149,16 @@ def test_the_table_counts_profiles_per_issue_and_treatment():
     assert rows["pressure_repeats"]["n_profiles"] == 2
     assert rows["pressure_repeats"]["n_neither"] == 2
     assert rows["pressure_repeats"]["share_neither"] == 1.0
-    assert rows[ANY_ISSUE]["n_profiles"] == 9
-    assert rows[ANY_ISSUE]["n_neither"] == 5
-    # Profiles 6 to 10: 9 is flagged by both sides, 7 only at a level
+    assert rows[ANY_ISSUE]["n_profiles"] == 8
+    assert rows[ANY_ISSUE]["n_neither"] == 4
+    # Profiles 6 to 9: 9 is flagged by both sides, 7 only at a level
     # without a value, which the treatment does not read.
-    assert rows[OTHER_ISSUE]["n_profiles"] == 5
-    assert rows[OTHER_ISSUE]["n_neither"] == 4
-    assert rows[OTHER_ISSUE]["n_original_none"] == 3
+    assert rows[OTHER_ISSUE]["n_profiles"] == 4
+    assert rows[OTHER_ISSUE]["n_neither"] == 3
+    assert rows[OTHER_ISSUE]["n_original_none"] == 2
+    # Counted apart, it keeps its own row.
+    assert rows["coarse_resolution"]["n_profiles"] == 1
+    assert rows["coarse_resolution"]["n_neither"] == 1
     assert rows["pressure_repeats"]["n_original_none"] == 1
     for r in rows.values():
         assert sum(r[f"n_{t}"] for t in TREATMENTS) == r["n_profiles"]
@@ -163,6 +169,12 @@ def test_the_table_counts_profiles_per_issue_and_treatment():
 def test_other_is_the_union_of_the_issues_graded_nowhere_else():
     assert set(OTHER_ISSUES) < set(ISSUES)
     assert not {"linked", "on_land", "merged_passes", "upcast"} & set(OTHER_ISSUES)
+
+
+def test_values_stored_to_0_1_are_counted_apart():
+    assert UNGRADED_ISSUES == ["coarse_resolution"]
+    assert not set(UNGRADED_ISSUES) & set(OTHER_ISSUES)
+    assert set(ANY_ISSUES) == set(ISSUES) - set(UNGRADED_ISSUES)
 
 
 def test_a_profile_the_measures_missed_reads_the_producer_from_its_treatment():

@@ -174,11 +174,15 @@ compared profile of the product chosen above, flagged or not, and say how
 the flags treat the profiles that have the issue. "No level flagged" means
 neither the original nor nrtqclib flags any level of the profile: both QC
 systems pass it whole. Sparse levels are not counted: a float sampling
-every 10 dbar samples as designed. "Other profile issues" are the profiles
-with at least one of density falls, pressure repeats, level copies,
-missing values not declared as missing and values stored to 0.1, the issues
-no other measure covers; "Any of these" takes all nine. A profile can have
-several, so neither is a sum. "Producer flags none" counts the profiles
+every 10 dbar samples as designed. Values stored to 0.1 are counted apart:
+they are a property of the data, not an issue, and may be the precision
+the instrument gives, but they still matter to the tests that compare a
+level with its neighbours, so they keep a row of their own. "Other profile
+issues" are the profiles with at least one of density falls, pressure
+repeats, level copies and missing values not declared as missing, the
+issues no other measure covers; "Any of these" takes the other eight,
+leaving out values stored to 0.1. A profile can have several, so neither
+is a sum. "Producer flags none" counts the profiles
 whose producer flags no level bad, levels without a value included, which
 the other columns leave out.
 

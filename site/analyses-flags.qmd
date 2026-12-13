@@ -455,7 +455,7 @@ coraPairs ? table(
 
 How far each set of flags agrees with CORA's. An observation is counted
 when the producer's flag and CORA's both say something (neither missing,
-0 nor 9). Flags 3, 4, 6 and 7 are bad for the producer and CORA, as on the
+0 nor 9). Flags 3, 4 and 6 are bad for the producer and CORA, as on the
 rest of the site, and any flag above 1 for nrtqclib. Kappa is Cohen's: 1
 when the two agree on every observation, 0 when they agree no more often
 than chance would. "Of CORA's" is the share of the observations CORA flags

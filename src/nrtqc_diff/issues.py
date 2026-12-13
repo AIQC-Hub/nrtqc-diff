@@ -30,9 +30,13 @@ summary:
 ``coarse_resolution``  temperature or salinity stored to 0.1
 =====================  ====================================================
 
-``other`` is the union of the five issues no other measure of the
+``other`` is the union of the four issues no other measure of the
 manuscript grades (:data:`OTHER_ISSUES`), and ``any`` the union of all
-nine.
+but ``coarse_resolution`` (:data:`ANY_ISSUES`). Values stored to 0.1 are
+a property of the data, not an issue: it may be the precision the
+instrument gives. They still matter to the tests that compare a level
+with its neighbours, so they keep a row of their own, counted apart
+(:data:`UNGRADED_ISSUES`), and stay a reason for disagreements.
 
 Sparse levels are not an issue here: a float sampling every 10 dbar is
 sampling as designed. No flag is changed.
@@ -99,18 +103,24 @@ ISSUE_NAMES: Dict[str, str] = {
 #: The row of :func:`issue_table` for a profile with any of
 #: :data:`OTHER_ISSUES`.
 OTHER_ISSUE: str = "other"
+#: The issues counted apart: a property of the data rather than an issue
+#: of the profile, so in neither :data:`OTHER_ISSUES` nor :data:`ANY_ISSUES`.
+#: Values stored to 0.1 may be the precision the instrument gives.
+UNGRADED_ISSUES: List[str] = ["coarse_resolution"]
 #: The issues of the whole profile no other item of the manuscript grades:
-#: ``linked``, ``on_land`` and ``merged_passes`` are graded apart, and an
-#: upcast is data.
+#: ``linked``, ``on_land`` and ``merged_passes`` are graded apart, an
+#: upcast is data, and :data:`UNGRADED_ISSUES` are counted apart.
 OTHER_ISSUES: List[str] = [
     "density_falls",
     "pressure_repeats",
     "level_copies",
     "bad_value",
-    "coarse_resolution",
 ]
-#: The row of :func:`issue_table` for a profile with any issue.
+#: The row of :func:`issue_table` for a profile with any of
+#: :data:`ANY_ISSUES`.
 ANY_ISSUE: str = "any"
+#: Every issue but :data:`UNGRADED_ISSUES`.
+ANY_ISSUES: List[str] = [k for k in ISSUES if k not in UNGRADED_ISSUES]
 #: The rows of :func:`issue_table` that are unions of issues, in their order.
 UNIONS: Dict[str, str] = {
     OTHER_ISSUE: "Other profile issues",
@@ -311,7 +321,7 @@ def issue_frame(
         treatment(variables),
     ).with_columns(
         pl.any_horizontal(OTHER_ISSUES).alias(OTHER_ISSUE),
-        pl.any_horizontal(list(ISSUES)).alias(ANY_ISSUE),
+        pl.any_horizontal(ANY_ISSUES).alias(ANY_ISSUE),
         # A profile the measures missed has no level read as written;
         # its treatment, over the levels with a value, says what is known.
         pl.col(ORIGINAL_ANY_COLUMN).fill_null(
@@ -466,6 +476,8 @@ def issue_rules(rules: ClassRules) -> Dict[str, object]:
         "issues": ISSUES,
         "names": {**ISSUE_NAMES, **UNIONS},
         OTHER_ISSUE: OTHER_ISSUES,
+        ANY_ISSUE: ANY_ISSUES,
+        "ungraded": UNGRADED_ISSUES,
         "treatments": TREATMENTS,
         "strength": STRENGTH,
         "examples_per_group": EXAMPLES_PER_GROUP,
