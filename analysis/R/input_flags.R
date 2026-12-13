@@ -8,9 +8,9 @@ message("Input QC flags")
 # variables' flag lists in meta.json: an anomaly, no judgement at all, or a
 # usable value the producer marked in some other way.
 flag_classes <- c(
-  "Bad (3, 4, 6, 7)" = "#cc3355",
+  "Bad (3, 4, 6)" = "#cc3355",
   "No flag (0, 9 or none)" = "#9a9a9a",
-  "Usable, not 1 (2, 5, 8)" = "#2a78d6"
+  "Usable, not 1 (2, 5, 7, 8)" = "#2a78d6"
 )
 
 flags <- read_table("input_flags")

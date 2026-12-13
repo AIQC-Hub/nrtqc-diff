@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Values stored to 0.1 are counted apart (A28).** `coarse_resolution`
+  is a property of the data, not an issue: it may be the precision the
+  instrument gives. It leaves `OTHER_ISSUES`, so the `other` row of
+  `profile_issues` is the union of `density_falls`, `pressure_repeats`,
+  `level_copies` and `bad_value` in every dataset, and it leaves the `any`
+  union too. Its own row, its examples and its `strength` stay, and so do
+  the class and the density inversion reason "Stored to 0.1". `meta.json`
+  lists the unions as `rules.issues.other` and `rules.issues.any`, and the
+  issues counted apart as `rules.issues.ungraded`. No table's name or
+  columns change, so `analyses_format` stays 24.
+- **Flag 7 counts as good (A29).** `DEFAULT_BAD_FLAG_VALUES` and the
+  `bad_flag_values` of both configurations are `[3, 4, 6]`, as the
+  Copernicus format treats 7. No count changes: flag 7 occurs in none of
+  the inputs, in no QC column (time, position, pressure, depth,
+  temperature, salinity) of any dataset, CORA included.
+
 ## [0.29.0] - 2026-12-10
 
 ### Added

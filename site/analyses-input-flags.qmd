@@ -140,7 +140,7 @@ meta ? table(withTotals, [
 ```{ojs}
 meta ? app.analysisFigure(
   "input_flags_shares",
-  "The observations each product flags other than 1 (good), as a share of all its observations, grouped the way the site reads them: bad (3, 4, 6, 7), no flag (0 for no QC performed, 9 for a missing value, or none), and usable values marked otherwise (2 probably good, 5 changed, 8 interpolated). The label is the total. Flag 1 is the rest of each product, too large to draw beside them.",
+  "The observations each product flags other than 1 (good), as a share of all its observations, grouped the way the site reads them: bad (3, 4, 6), no flag (0 for no QC performed, 9 for a missing value, or none), and usable values marked otherwise (2 probably good, 5 changed, 7, 8 interpolated). The label is the total. Flag 1 is the rest of each product, too large to draw beside them.",
   "Stacked bars per product and variable of the share of observations with an input flag other than 1."
 ) : html``
 ```
