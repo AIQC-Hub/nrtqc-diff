@@ -769,7 +769,7 @@ the eight issues but `coarse_resolution` (`rules.issues.any`). A profile
 can have several issues, so neither is the sum of its members.
 
 `coarse_resolution` is counted apart (`rules.issues.ungraded`), in
-neither union, since 0.30.0. Values stored to 0.1 are a property of the
+neither union, since 0.29.1. Values stored to 0.1 are a property of the
 data, not an issue: they may be the precision the instrument gives. They
 still matter to the tests that compare a level with its neighbours, which
 read the 0.1 steps as changes in the water, so the issue keeps its row,
